@@ -424,6 +424,7 @@ textarea.input { width: 100%; resize: vertical; min-height: 70px; }
 .feed-name { font-weight: 650; font-size: 13.5px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .feed-url { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .feed-meta { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); flex-wrap: wrap; }
+.feed-error, .toast-body { white-space: pre-line; overflow-wrap: anywhere; line-height: 1.45; }
 .feed-error { color: var(--danger); font-size: 12px; }
 .feed-actions { display: flex; gap: 6px; }
 .pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 650; background: var(--panel-3); color: var(--text-2); }
@@ -611,6 +612,38 @@ body.theme-graphite :is(.np-chip, .pill, .note.ok, .note.warn, .btn-danger) {
 body.theme-graphite .btn-danger:hover { background: var(--panel-3); border-color: var(--text-2); }
 body.theme-graphite .tab.active { background: var(--panel-3); }
 body.theme-graphite .modal-root { background: rgba(26,26,28,.72); }
+
+@media (min-width: 1500px) {
+  /* Let the activity log share a row with the other five settings cards. */
+  .settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+  .set-card.wide { grid-column: auto; }
+  .set-card { min-width: 0; overflow-wrap: anywhere; }
+}
+
+@media (min-width: 1600px) {
+  .main { padding-inline: clamp(32px, 2.25vw, 96px); }
+  .page, .now-banner { max-width: none; }
+  .card-grid { grid-template-columns: repeat(auto-fill, minmax(184px, 1fr)); gap: 20px; }
+  .rel-row {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 76px 100px 80px 160px;
+    column-gap: clamp(16px, 1vw, 32px);
+  }
+  /* Auto margins collapse when a tall dialog needs to scroll. */
+  .modal { margin-block: auto; }
+}
+
+@media (min-width: 1750px) {
+  .settings-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (min-width: 2200px) {
+  .card-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 24px; }
+  .feeds-list { grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 18px; }
+}
+
+@media (min-width: 3200px) {
+  .settings-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
 
 @media (max-width: 1120px) {
   .sidebar { width: 196px; flex-basis: 196px; }

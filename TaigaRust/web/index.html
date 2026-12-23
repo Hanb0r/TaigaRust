@@ -28,16 +28,16 @@
 
       <nav class="nav">
         <button class="nav-item" data-page="library" onclick="go('library')">
-          <span class="nav-ico" data-ico="library"></span> Библиотека
+          <span class="nav-ico" data-ico="library"></span> <span data-i18n="Библиотека">Библиотека</span>
         </button>
         <button class="nav-item" data-page="discover" onclick="go('discover')">
-          <span class="nav-ico" data-ico="compass"></span> Поиск и сезоны
+          <span class="nav-ico" data-ico="compass"></span> <span data-i18n="Поиск и сезоны">Поиск и сезоны</span>
         </button>
         <button class="nav-item" data-page="torrents" onclick="go('torrents')">
-          <span class="nav-ico" data-ico="download"></span> Торренты
+          <span class="nav-ico" data-ico="download"></span> <span data-i18n="Торренты">Торренты</span>
         </button>
         <button class="nav-item" data-page="settings" onclick="go('settings')">
-          <span class="nav-ico" data-ico="settings"></span> Настройки
+          <span class="nav-ico" data-ico="settings"></span> <span data-i18n="Настройки">Настройки</span>
         </button>
       </nav>
 
@@ -45,12 +45,12 @@
         <div id="sidebar-now" class="mini-now hidden">
           <div class="mini-eq"><i></i><i></i><i></i><i></i></div>
           <div class="mini-now-text">
-            <span class="mini-now-label">Сейчас смотрится</span>
+            <span class="mini-now-label" data-i18n="Сейчас смотрится">Сейчас смотрится</span>
             <span id="mini-now-title" class="mini-now-title">—</span>
           </div>
         </div>
         <div id="sync-pill" class="sync-pill">
-          <span class="dot"></span> <span id="sync-pill-text">Shikimori не подключён</span>
+          <span class="dot"></span> <span id="sync-pill-text" data-i18n="Shikimori не подключён">Shikimori не подключён</span>
         </div>
         <div class="version">v<span id="app-version">3.1.0</span></div>
       </div>
@@ -62,15 +62,15 @@
       <section id="page-library" class="page">
         <header class="page-head">
           <div>
-            <h1>Моя библиотека</h1>
-            <p id="lib-subtitle" class="muted">Следите за прогрессом и не теряйте ни одной серии</p>
+            <h1 data-i18n="Моя библиотека">Моя библиотека</h1>
+            <p id="lib-subtitle" class="muted" data-i18n="Следите за прогрессом и не теряйте ни одной серии">Следите за прогрессом и не теряйте ни одной серии</p>
           </div>
           <div class="head-actions">
             <button class="btn" type="button" id="lib-sync" onclick="runSync('full')" disabled>
               <span data-ico="refresh" aria-hidden="true"></span>
-              <span id="lib-sync-label" aria-live="polite">Синхронизировать</span>
+              <span id="lib-sync-label" aria-live="polite" data-i18n="Синхронизировать">Синхронизировать</span>
             </button>
-            <button class="btn btn-primary" onclick="go('discover')"><span data-ico="plus"></span> Добавить аниме</button>
+            <button class="btn btn-primary" onclick="go('discover')"><span data-ico="plus"></span> <span data-i18n="Добавить аниме">Добавить аниме</span></button>
           </div>
         </header>
 
@@ -79,32 +79,32 @@
         <div class="toolbar">
           <div class="search-box">
             <span data-ico="search"></span>
-            <input id="lib-search" type="text" placeholder="Поиск по библиотеке…" oninput="onLibSearch(this.value)">
+            <input id="lib-search" type="text" data-i18n-placeholder="Поиск по библиотеке…" placeholder="Поиск по библиотеке…" oninput="onLibSearch(this.value)">
           </div>
           <div class="sort-controls">
-            <select id="lib-sort" class="select" aria-label="Сортировка" onchange="changeSort('lib', this.value)">
-              <option value="updated">По дате обновления</option>
-              <option value="title">По названию</option>
-              <option value="score">По оценке</option>
-              <option value="progress">По прогрессу</option>
-              <option value="added" selected>По дате добавления</option>
+            <select id="lib-sort" class="select" data-i18n-aria-label="Сортировка" aria-label="Сортировка" onchange="changeSort('lib', this.value)">
+              <option value="updated" data-i18n="По дате обновления">По дате обновления</option>
+              <option value="title" data-i18n="По названию">По названию</option>
+              <option value="score" data-i18n="По оценке">По оценке</option>
+              <option value="progress" data-i18n="По прогрессу">По прогрессу</option>
+              <option value="added" selected data-i18n="По дате добавления">По дате добавления</option>
             </select>
             <button id="lib-order" class="btn sort-order" onclick="changeSort('lib')" title="По убыванию">↓</button>
           </div>
           <details id="lib-genre" class="genre-picker">
-            <summary class="select"><span id="genre-label" class="genre-label">Все жанры</span></summary>
+            <summary class="select"><span id="genre-label" class="genre-label" data-i18n="Все жанры">Все жанры</span></summary>
             <div class="genre-panel">
-              <div class="segmented" role="group" aria-label="Совпадение жанров">
-                <button class="seg-btn active" data-mode="all" aria-pressed="true" onclick="setGenreMode('all', this.closest('details'))">Все выбранные</button>
-                <button class="seg-btn" data-mode="any" aria-pressed="false" onclick="setGenreMode('any', this.closest('details'))">Любой из них</button>
+              <div class="segmented" role="group" data-i18n-aria-label="Совпадение жанров" aria-label="Совпадение жанров">
+                <button class="seg-btn active" data-mode="all" aria-pressed="true" onclick="setGenreMode('all', this.closest('details'))" data-i18n="Все выбранные">Все выбранные</button>
+                <button class="seg-btn" data-mode="any" aria-pressed="false" onclick="setGenreMode('any', this.closest('details'))" data-i18n="Любой из них">Любой из них</button>
               </div>
-              <input id="genre-search" class="genre-search input" type="search" placeholder="Найти жанр…" aria-label="Найти жанр" oninput="filterGenreOptions(this.closest('details'))">
+              <input id="genre-search" class="genre-search input" type="search" data-i18n-placeholder="Найти жанр…" placeholder="Найти жанр…" data-i18n-aria-label="Найти жанр" aria-label="Найти жанр" oninput="filterGenreOptions(this.closest('details'))">
               <div id="genre-options" class="genre-options" onchange="onGenreChange(event.target)"></div>
               <div id="genre-empty" class="genre-empty muted small hidden"></div>
               <div class="genre-actions">
                 <span id="genre-count" class="genre-count muted small" aria-live="polite"></span>
-                <button class="btn btn-ghost btn-sm" onclick="resetGenres(this.closest('details'))">Сбросить</button>
-                <button class="btn btn-primary btn-sm" onclick="closeGenres(this.closest('details'))">Готово</button>
+                <button class="btn btn-ghost btn-sm" onclick="resetGenres(this.closest('details'))" data-i18n="Сбросить">Сбросить</button>
+                <button class="btn btn-primary btn-sm" onclick="closeGenres(this.closest('details'))" data-i18n="Готово">Готово</button>
               </div>
             </div>
           </details>
@@ -116,43 +116,43 @@
       <section id="page-discover" class="page hidden">
         <header class="page-head">
           <div>
-            <h1>Поиск и сезоны</h1>
-            <p class="muted">Сезонные чарты и каталог Shikimori</p>
+            <h1 data-i18n="Поиск и сезоны">Поиск и сезоны</h1>
+            <p class="muted" data-i18n="Сезонные чарты и каталог Shikimori">Сезонные чарты и каталог Shikimori</p>
           </div>
           <div class="segmented">
-            <button id="disc-tab-season" class="seg-btn active" onclick="setDiscoverTab('season')">Сезонные чарты</button>
-            <button id="disc-tab-search" class="seg-btn" onclick="setDiscoverTab('search')">Поиск</button>
+            <button id="disc-tab-season" class="seg-btn active" onclick="setDiscoverTab('season')" data-i18n="Сезонные чарты">Сезонные чарты</button>
+            <button id="disc-tab-search" class="seg-btn" onclick="setDiscoverTab('search')" data-i18n="Поиск">Поиск</button>
           </div>
         </header>
 
         <div class="toolbar">
           <div id="discover-season-controls" class="disc-filters">
             <select id="season-select" class="select">
-              <option value="WINTER">Зима</option>
-              <option value="SPRING">Весна</option>
-              <option value="SUMMER">Лето</option>
-              <option value="FALL">Осень</option>
+              <option value="WINTER" data-i18n="Зима">Зима</option>
+              <option value="SPRING" data-i18n="Весна">Весна</option>
+              <option value="SUMMER" data-i18n="Лето">Лето</option>
+              <option value="FALL" data-i18n="Осень">Осень</option>
             </select>
             <select id="year-select" class="select"></select>
           </div>
 
           <div id="discover-search-controls" class="search-box grow hidden">
             <span data-ico="search"></span>
-            <input id="disc-search-input" type="text" placeholder="Название аниме (латиницей или японским)…" onkeydown="if(event.key==='Enter') loadSearch(1)">
+            <input id="disc-search-input" type="text" data-i18n-placeholder="Название аниме (латиницей или японским)…" placeholder="Название аниме (латиницей или японским)…" onkeydown="if(event.key==='Enter') loadSearch(1)">
           </div>
           <details id="disc-genre" class="genre-picker"></details>
           <div class="sort-controls">
-            <select id="disc-sort" class="select" aria-label="Сортировка загруженных результатов" onchange="changeSort('disc', this.value)">
-              <option value="popularity">По популярности</option>
-              <option value="score">По оценке</option>
-              <option value="episodes">По числу серий</option>
-              <option value="title">По названию</option>
-              <option value="aired_on">По дате выхода</option>
+            <select id="disc-sort" class="select" data-i18n-aria-label="Сортировка загруженных результатов" aria-label="Сортировка загруженных результатов" onchange="changeSort('disc', this.value)">
+              <option value="popularity" data-i18n="По популярности">По популярности</option>
+              <option value="score" data-i18n="По оценке">По оценке</option>
+              <option value="episodes" data-i18n="По числу серий">По числу серий</option>
+              <option value="title" data-i18n="По названию">По названию</option>
+              <option value="aired_on" data-i18n="По дате выхода">По дате выхода</option>
             </select>
             <button id="disc-order" class="btn sort-order" onclick="changeSort('disc')" title="По убыванию">↓</button>
           </div>
-          <button id="disc-refresh" class="btn btn-ghost" onclick="loadSeason(1)"><span data-ico="refresh"></span> Обновить</button>
-          <button id="disc-find" class="btn btn-primary hidden" onclick="loadSearch(1)">Найти</button>
+          <button id="disc-refresh" class="btn btn-ghost" onclick="loadSeason(1)"><span data-ico="refresh"></span> <span data-i18n="Обновить">Обновить</span></button>
+          <button id="disc-find" class="btn btn-primary hidden" onclick="loadSearch(1)" data-i18n="Найти">Найти</button>
         </div>
 
         <div id="disc-grid" class="card-grid"></div>
@@ -162,21 +162,21 @@
       <section id="page-torrents" class="page hidden">
         <header class="page-head">
           <div>
-            <h1>Торренты</h1>
-            <p class="muted">RSS-ленты релизов, фильтры и безопасная загрузка .torrent</p>
+            <h1 data-i18n="Торренты">Торренты</h1>
+            <p class="muted" data-i18n="RSS-ленты релизов, фильтры и безопасная загрузка .torrent">RSS-ленты релизов, фильтры и безопасная загрузка .torrent</p>
           </div>
           <div class="head-actions">
-            <button class="btn btn-ghost" onclick="fetchAllFeeds()"><span data-ico="refresh"></span> Обновить ленты</button>
-            <button class="btn btn-primary" onclick="openFeedModal()"><span data-ico="plus"></span> Добавить ленту</button>
+            <button class="btn btn-ghost" onclick="fetchAllFeeds()"><span data-ico="refresh"></span> <span data-i18n="Обновить ленты">Обновить ленты</span></button>
+            <button class="btn btn-primary" onclick="openFeedModal()"><span data-ico="plus"></span> <span data-i18n="Добавить ленту">Добавить ленту</span></button>
           </div>
         </header>
 
         <div id="feeds-list" class="feeds-list"></div>
 
         <div class="toolbar">
-          <label class="check"><input type="checkbox" id="rel-only-matched" onchange="state.torrents.onlyMatched=this.checked; loadReleases()"> Только релизы из моей библиотеки</label>
-          <label class="check"><input type="checkbox" id="rel-russian-audio" onchange="loadReleases()"> Только русская озвучка</label>
-          <button type="button" class="btn btn-sm hidden" id="rel-clear-feed" onclick="state.torrents.feedId=null; loadReleases()"> Показать все ленты</button>
+          <label class="check"><input type="checkbox" id="rel-only-matched" onchange="state.torrents.onlyMatched=this.checked; loadReleases()"> <span data-i18n="Только релизы из моей библиотеки">Только релизы из моей библиотеки</span></label>
+          <label class="check"><input type="checkbox" id="rel-russian-audio" onchange="loadReleases()"> <span data-i18n="Только русская озвучка">Только русская озвучка</span></label>
+          <button type="button" class="btn btn-sm hidden" id="rel-clear-feed" onclick="state.torrents.feedId=null; loadReleases()" data-i18n="Показать все ленты"> Показать все ленты</button>
           <span class="grow"></span>
           <span class="muted small" id="rel-count"></span>
         </div>
@@ -187,8 +187,8 @@
       <section id="page-settings" class="page hidden">
         <header class="page-head">
           <div>
-            <h1>Настройки</h1>
-            <p class="muted">Аккаунт, детектор просмотра, оформление, торренты и данные</p>
+            <h1 data-i18n="Настройки">Настройки</h1>
+            <p class="muted" data-i18n="Аккаунт, детектор просмотра, оформление, торренты и данные">Аккаунт, детектор просмотра, оформление, торренты и данные</p>
           </div>
         </header>
 

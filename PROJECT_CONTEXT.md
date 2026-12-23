@@ -97,7 +97,7 @@ Source review found no embedded API keys or passwords. DPAPI encrypts the user�
 - `TaigaRust/src/detector.rs`: Windows enumeration, filename parser, playback monitor.
 - `TaigaRust/src/feeds.rs`: RSS/HTML/Jackett search, filters, release storage, torrent downloads.
 - `TaigaRust/src/shiki.rs`: Shikimori REST/GraphQL/OAuth, DPAPI, sync.
-- `TaigaRust/src/taskbar.rs`: copies the large Windows taskbar icon.
+- `TaigaRust/src/taskbar.rs`: manages Windows taskbar and notification area icons.
 - `TaigaRust/src/ui_test.rs`: feature-gated real WebView2 window test.
 - `TaigaRust/web/index.html`: static UI shell.
 - `TaigaRust/web/app.js`: frontend code.
@@ -260,7 +260,7 @@ Tests cover genre preservation on REST refresh, GraphQL parsing, full loopback O
 
 ### `TaigaRust/src/taskbar.rs`
 
-Windows taskbar icon. `refresh()` runs on the main thread. `OwnedIcon` manages only its own HICON copy and leaves borrowed handles intact.
+Windows taskbar and tray icons. `install()` subclasses the main window. `refresh()` updates the themed tray icon via `Shell_NotifyIconW` on the main thread. Left-click or Open restores focus. The Russian/English menu follows `title_language`. Exit removes the icon and quits. Hiding the window keeps playback tracking and RSS refresh running. `OwnedIcon` manages only its own HICON copy and leaves borrowed handles intact.
 
 ### `TaigaRust/src/ui_test.rs`
 
@@ -276,6 +276,7 @@ Main functions:
 
 - `init()`, `connectEvents()`, `go()`: startup, polling, navigation.
 - `api()`: Tauri IPC via `request`.
+- `applyLanguage()` and `t()` switch all four screens, dialogs and playback UI immediately. English prefers `title_english` and falls back to `title`. Russian prefers `title`. Title sorting follows the same preference.
 - `applyTheme()`, `themePicker()`, `selectTheme()`: dark, light, ocean, forest, sakura, sand, graphite.
 - `loadLibrary()`, `renderLibrary()`, `libraryCard()`: library, cards, sort, status, progress bar.
 - `playNext()` launches from cards when a file is available. `openAnime()` shows missing files or active sessions and requires saving pending edits before playback.
@@ -306,9 +307,17 @@ Shared elements: sidebar, sync-pill, now-playing banner, modal-root, toasts. Inl
 
 ### `TaigaRust/web/styles.css`
 
-Dependency-free CSS with seven theme palettes and styles for sidebar, toolbar, tabs, genre picker, cards, now-playing banner, torrent table, settings cards, modals, and toasts. Grid breakpoints: 1120px and 900px. Reduced motion disables nonessential animation.
+Dependency-free CSS with seven theme palettes and styles for sidebar, toolbar, tabs, genre picker, cards, now-playing banner, torrent table, settings cards, modals, and toasts. Narrow layouts retain 1120px and 900px breakpoints. Settings uses 2/3/6 columns at 1500/1750/3200 CSS px. From 1600px pages and the banner fill the workspace, poster grids use 184px minimums, release titles share space 2:1 with anime names, and dialogs center within the scrollable overlay. At 2200px poster and feed minimums increase to 200px and 380px. Reduced motion disables nonessential animation.
 
 ## 7. Torrent Search
+
+### Connection settings
+
+Settings → Torrents accepts an unauthenticated HTTP proxy (`torrent_proxy`, e.g. `http://127.0.0.1:2080`) for RSS, tracker searches and .torrent downloads. SOCKS is disabled in the pinned build. Invalid proxy URLs are rejected. Local Jackett and Shikimori keep their own connections.
+
+`mirror_aniliberty`, `mirror_rutor` and `mirror_rutracker` accept HTTP(S) origins without credentials, paths, query strings or fragments. Empty fields restore defaults. RuTor mirrors serve /download/{id} on the mirror itself. Direct RuTracker topics must match the configured origin and pass path and ID checks. Jackett and auto-open allowlists are unchanged.
+
+Russian source warnings omit URLs and TLS diagnostics. Partial results remain available. If every source fails, the message suggests checking connectivity, VPN, proxy or mirrors.
 
 ### Shared Logic and Nyaa
 
@@ -378,7 +387,7 @@ For `.torrent`, `download()` fetches the URL and validates a bencoded dict conta
 
 Code-confirmed limits:
 
-- Direct RuTracker depends on unencrypted HTTP endpoint availability and blocking.
+- The default direct RuTracker endpoint uses unencrypted HTTP. An HTTPS mirror can be configured.
 - Direct RuTracker and RuTor HTML depend on external page structure.
 - Generic RSS formats for size/seeders/guid vary.
 - Russian-audio filtering uses heuristics without verifying audio tracks.
@@ -396,7 +405,8 @@ Single JSON file: `%APPDATA%\TaigaRust\library.json`. `load()` validates root ar
 
 - `theme: dark`
 - `start_status: PLANNED`
-- `title_language: romaji`
+- `title_language: ru` (default). Settings offers Русский (`ru`) and English (`en`). The removed `romaji` value maps to `ru`, legacy `english` to `en`. The next database write persists the normalized value.
+- `minimize_to_tray: false` and `close_to_tray: true` (Settings → Interface).
 - `detect_enabled: true`
 - `auto_add_detected: false`
 - `auto_scrobble: false`
@@ -405,6 +415,7 @@ Single JSON file: `%APPDATA%\TaigaRust\library.json`. `load()` validates root ar
 - `torrent_dir: %APPDATA%\TaigaRust\torrents`
 - `torrent_auto_open: false`
 - `torrent_refresh_minutes: 20`
+- `torrent_proxy`, `mirror_aniliberty`, `mirror_rutor`, `mirror_rutracker` default to empty strings.
 
 `load()` retains known settings and `shikimori_*` keys only. `rutracker_configured` reflects the presence of the `rutracker_jackett` array.
 
@@ -504,17 +515,19 @@ Scan the final `TaigaRust/TaigaRust.exe` for local paths and credentials before 
 
 ### Rust Unit Tests
 
-`cargo test --locked` ran 25 tests. 24 passed, 0 failed and 1 live tracker test was ignored.
+`cargo test --locked` ran 31 tests. 30 passed, 0 failed and 1 live tracker test was ignored.
 
 - `backup::tests::roundtrip`: basic MAL XML export/import.
 - `detector::tests::detection`: season/episode/special parser.
 - `detector::tests::playback_banner_tracks_library_progress_and_session_lifetime`: elapsed time, saved progress, dismissal and idle state.
 - Five local playback tests cover folder names, tagged folders, a second watch root, relaunch after cancellation, and the watch threshold and episode selection.
+- `library_tests::language_migration` checks current, legacy and invalid language values.
 - `library_tests::genre_filter_and_sort_orders` covers genre filters, defaults and both directions for every criterion.
 - `library_tests::sort_direction_reverses_ties_and_missing_scores` checks exact reversal with tied and missing scores.
 - `library_tests::watch_folder_must_be_saved_and_exist` checks saved folder validation.
 - `library_tests::retry_empty_genres_and_preserve_local_changes`: enrichment retry preserves dirty/local fields.
 - `library_tests::migrate_incomplete_rest_genres_once`: one-time migration of incomplete legacy genre markers.
+- Five torrent network tests cover proxy parsing and loopback routing, tracker mirrors, AniLiberty API/RSS links and clean failure messages.
 - `feeds::tests::validates_magnet_and_extracts_from_html`: magnet validation and RuTracker HTML.
 - `feeds::tests::rutracker_queries_local_jackett_and_keeps_topic_links`: loopback Jackett, query/key, topic URL retention.
 - `feeds::tests::russian_trackers_return_dubbed_releases`: ignored, requires live RuTor/AniLiberty.
@@ -536,7 +549,7 @@ After §9 setup, run `cargo test --locked` or target a test with `cargo test --l
 ### Coverage Gaps
 
 - No full automated UI test without WebView2.
-- No offline fixtures for real Nyaa RSS, AniLiberty API, RuTor HTML, direct RuTracker HTML, or live Shikimori. Existing loopback tests leave external network contracts unverified.
+- Offline tracker fixtures are synthetic. Existing loopback tests leave external network contracts unverified.
 - No test of real `.torrent` downloads or Windows magnet association.
 - No dedicated tests for second-instance locking, DPAPI across Windows users, or recovery from corrupt `library.json`.
 
@@ -550,8 +563,8 @@ Code/test-confirmed observations only. External outages alone do not count as ap
    - Likely cause — These sections were saved unformatted.
    - Check — Run `cargo fmt -- --check`. Run `cargo fmt` only with separate permission to edit source.
 
-2. **Direct RuTracker uses HTTP.**
-   - Location — `feeds.rs::rutracker_direct_url()` builds `http://rutracker.ru/tracker.php`.
+2. **Direct RuTracker defaults to HTTP.**
+   - Location — `feeds.rs::rutracker_direct_url()` uses the configured origin, defaulting to `http://rutracker.ru/tracker.php`.
    - Effect — Search depends on HTTP availability and can be blocked or redirected.
    - Likely cause — The code intentionally specifies a public HTTP URL.
    - Check — Inspect `rutracker_direct_url()` in a unit test or source. Verify the HTML parser and fallback before changing the URL.
@@ -594,6 +607,9 @@ Code/test-confirmed observations only. External outages alone do not count as ap
 
 ### Feature Status
 
+- Windows tray build passed offline locked checks, debug and release tests (30 passed, one live test ignored in each), `.\build.ps1` and `.\build.ps1 -TestUI`. The copied EXE matched the release SHA-256. Isolated Windows smoke tests verified both settings, bilingual menus, focus restoration, Exit and icon removal via simulated tray callbacks.
+
+- Wide-screen CSS shipped in the rebuilt local release (copy SHA-256 verified). Headless Edge layout checks covered all seven themes at 11 widths from 900 to 3840px with sample content.
 - Shikimori setup hints support text selection and one-click copying of the full application URL and Redirect URI.
 
 - Tauri/WebView2 startup passed in the temporary UI test profile.
@@ -609,7 +625,7 @@ Code/test-confirmed observations only. External outages alone do not count as ap
 - Removed the obsolete UI patch, its JavaScript backup and the legacy migration helper. No standalone loader DLL was present.
 - The source audit found only synthetic credential fixtures and generic example paths. JSON files were Tauri configuration and generated schemas. No library exports or log files were present. The audit excludes `RustTools/` and `TaigaRust/target/`.
 - The previous executable embedded Cargo registry paths. The release script remaps compiler paths and the Cargo release profile strips MinGW symbols containing build directories. Keep binaries out of Git and check each release separately.
-- Verified `cargo check --locked`, `cargo test --locked` and `.\build.ps1`. Debug and release each passed 24 tests with one live tracker test ignored. MinGW emitted a nonfatal `corrupt .drectve at end of def file` warning. The copied executable matched the release hash, had no WebView2Loader DLL import, passed the path and credential scan and opened a responsive window.
+- Russian/English build verified with `node --check web/app.js`, `cargo check --locked`, `cargo test --locked` and `.\build.ps1`. Headless Edge with mock IPC passed switching, title fallback, genre selection and English bootstrap checks. Debug and release each passed 30 tests with one live tracker test ignored. MinGW emitted a nonfatal `corrupt .drectve at end of def file` warning. The rebuilt TaigaRust.exe matched the release SHA-256. The offline WebView2 test passed on all seven themes.
 - Keep `Cargo.lock`, `tauri.conf.json`, bundled assets and tests in source control.
 
 ### Open Items

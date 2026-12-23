@@ -47,13 +47,13 @@ struct GenreJob {
     result: V,
 }
 static GENRE_JOB: LazyLock<Mutex<GenreJob>> = LazyLock::new(|| Mutex::new(GenreJob::default()));
-static HTTP: LazyLock<ureq::Agent> = LazyLock::new(|| {
+static HTTP: LazyLock<ureq::Agent> = LazyLock::new(|| http_builder().build());
+fn http_builder() -> ureq::AgentBuilder {
     ureq::AgentBuilder::new()
         .user_agent(concat!("TaigaRust/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(22))
         .tls_connector(Arc::new(native_tls::TlsConnector::new().unwrap()))
-        .build()
-});
+}
 fn db() -> std::sync::MutexGuard<'static, V> {
     DB.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -85,6 +85,13 @@ fn merge(a: &mut V, b: &V) {
         }
     }
 }
+fn language(value: &V) -> &'static str {
+    match value.as_str() {
+        Some("en" | "english") => "en",
+        _ => "ru",
+    }
+}
+
 fn load() -> Result<V> {
     let path = DIR.join("library.json");
     let mut d: V = if path.exists() {
@@ -96,16 +103,25 @@ fn load() -> Result<V> {
         ensure!(d[k].is_array(), "Повреждена база данных")
     }
     feeds::upgrade_library_feeds(d["feeds"].as_array_mut().unwrap());
-    let mut settings = json!({"theme":"dark","start_status":"PLANNED","title_language":"romaji","detect_enabled":true,"auto_add_detected":false,"auto_scrobble":false,"watch_folders":[],"torrent_dir":DIR.join("torrents"),"torrent_auto_open":false,"torrent_refresh_minutes":20});
+    let mut settings = json!({"theme":"dark","start_status":"PLANNED","title_language":"ru","detect_enabled":true,"auto_add_detected":false,"auto_scrobble":false,"watch_folders":[],"torrent_dir":DIR.join("torrents"),"torrent_auto_open":false,"torrent_refresh_minutes":20});
+    for key in feeds::NETWORK_KEYS {
+        settings[key] = json!("");
+    }
     settings["auto_push_shikimori"] = json!(true);
+    settings["minimize_to_tray"] = json!(false);
+    settings["close_to_tray"] = json!(true);
     // Load only supported preferences and the account's display settings.
     if let Some(saved) = d["settings"].as_object() {
         for (key, value) in saved {
+            if matches!(key.as_str(), "minimize_to_tray" | "close_to_tray") && !value.is_boolean() {
+                continue;
+            }
             if settings.get(key).is_some() || key.starts_with("shikimori_") {
                 settings[key] = value.clone();
             }
         }
     }
+    settings["title_language"] = json!(language(&settings["title_language"]));
     d["settings"] = settings;
     d["settings"]["rutracker_configured"] = json!(d["rutracker_jackett"].is_array());
     Ok(d)
@@ -205,11 +221,11 @@ fn library(d: &V, q: &Query) -> Result<V> {
     let sort = q.get("sort").map(String::as_str);
     match sort {
         Some("title") => {
-            let romaji = d["settings"]["title_language"] == "english";
+            let english = d["settings"]["title_language"] == "en";
             items.sort_by_cached_key(|a| {
                 let alt = s(&a["title_english"]);
                 let title = s(&a["title"]);
-                if !alt.is_empty() && (romaji || title.is_empty()) {
+                if !alt.is_empty() && (english || title.is_empty()) {
                     alt
                 } else {
                     title
@@ -536,8 +552,17 @@ fn route(method: &str, path: &str, q: Query, raw: &str) -> Result<V> {
             let settings = &mut d["settings"];
             for (k, v) in b.as_object().context("settings")? {
                 ensure!(!k.starts_with("shikimori") && settings.get(k).is_some());
-                ensure!(k != "auto_push_shikimori" || v.is_boolean());
-                settings[k] = v.clone()
+                if matches!(k.as_str(), "auto_push_shikimori" | "minimize_to_tray" | "close_to_tray") {
+                    ensure!(v.is_boolean());
+                }
+                if feeds::NETWORK_KEYS.contains(&k.as_str()) {
+                    feeds::validate_network_setting(k, v)?;
+                }
+                settings[k] = if k == "title_language" {
+                    json!(language(v))
+                } else {
+                    v.clone()
+                };
             }
             Ok(json!({"settings":settings}))
         }),
@@ -644,6 +669,7 @@ fn desktop() -> Result<()> {
                     })
                     .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
                     .build()?;
+            taskbar::install(&window)?;
             taskbar::refresh(&window)?;
             #[cfg(feature = "ui-test")]
             ui_test::exercise(window);
@@ -743,6 +769,16 @@ mod library_tests {
     }
 
     #[test]
+    fn language_migration() {
+        for value in [V::Null, json!("romaji"), json!("ru"), json!("unsupported")] {
+            assert_eq!(language(&value), "ru");
+        }
+        for value in [json!("english"), json!("en")] {
+            assert_eq!(language(&value), "en");
+        }
+    }
+
+    #[test]
     fn genre_filter_and_sort_orders() {
         let mut d = json!({"items":[
             {"id":1,"title":"Я","title_english":"Alpha","genres":[" Драма "],"list_status":"WATCHING","score":70,"progress":7,"added_at":1,"updated_at":2},
@@ -779,7 +815,7 @@ mod library_tests {
             }
             q.remove("order");
         }
-        d["settings"]["title_language"] = json!("english");
+        d["settings"]["title_language"] = json!("en");
         q.insert("sort".into(), "title".into());
         assert_eq!(ids(&d, &q), [1, 2, 3]);
         q.insert("status".into(), "WATCHING".into());
