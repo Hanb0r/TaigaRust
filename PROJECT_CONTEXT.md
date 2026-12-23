@@ -594,6 +594,8 @@ Code/test-confirmed observations only. External outages alone do not count as ap
 
 ### Feature Status
 
+- Shikimori setup hints support text selection and one-click copying of the full application URL and Redirect URI.
+
 - Tauri/WebView2 startup passed in the temporary UI test profile.
 - Local JSON library, CRUD, statuses, progress, scores, genre filters: implemented and covered by unit/UI tests.
 - Shikimori OAuth, manual sync and automatic watch progress push passed loopback tests. Live service unverified.

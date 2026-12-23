@@ -1329,6 +1329,30 @@ function renderEnrichProgress(p) {
   </div>`;
 }
 
+async function copyShikimoriValue(value) {
+  try {
+    await navigator.clipboard.writeText(value);
+  } catch {
+    const field = document.createElement('textarea');
+    field.value = value;
+    field.readOnly = true;
+    field.style.cssText = 'position:fixed;top:0;opacity:0';
+    const previous = document.activeElement;
+    document.body.appendChild(field);
+    try {
+      field.select();
+      if (!document.execCommand('copy')) throw new Error('Copy failed');
+    } catch {
+      toast('Не удалось скопировать. Выделите текст и нажмите Ctrl+C');
+      return;
+    } finally {
+      field.remove();
+      previous?.focus({ preventScroll: true });
+    }
+  }
+  toast('Скопировано в буфер обмена');
+}
+
 function renderSettings() {
   const s = state.settings; const b = state.bootstrap || {};
   const players = b.players || [];
@@ -1354,7 +1378,12 @@ function renderSettings() {
     <div id="sync-status" class="note">${state.syncRunning ? 'Синхронизация выполняется…' : 'Полная синхронизация загружает список из Shikimori, затем отправляет локальные изменения. Черновики (изменённые локально) не перезаписываются сервером.'}</div>
   ` : `
     <div class="note"><b>Как войти:</b><br>
-      1. Создайте приложение на <span class="mono">shikimori.io/oauth/applications</span> и укажите Redirect URI <span class="mono">urn:ietf:wg:oauth:2.0:oob</span>.<br>
+      1. Создайте приложение на<br>
+      <code class="mono">https://shikimori.io/oauth/applications</code>
+      <button type="button" class="btn btn-sm oauth-copy" aria-label="Копировать URL приложения" onclick="copyShikimoriValue(this.previousElementSibling.textContent)">Копировать</button><br>
+      Укажите Redirect URI<br>
+      <code class="mono">urn:ietf:wg:oauth:2.0:oob</code>
+      <button type="button" class="btn btn-sm oauth-copy" aria-label="Копировать Redirect URI" onclick="copyShikimoriValue(this.previousElementSibling.textContent)">Копировать</button><br>
       2. Введите ниже <b>Client ID</b> и <b>Client Secret</b>.<br>
       3. Нажмите «Открыть Shikimori» — разрешите доступ приложению.<br>
       4. Скопируйте выданный <b>код</b> и вставьте его в поле «Код авторизации».</div>
