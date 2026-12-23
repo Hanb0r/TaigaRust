@@ -1,0 +1,14 @@
+{
+  "productName": "TaigaRust",
+  "version": "3.1.0",
+  "identifier": "app.taigarust.desktop",
+  "build": { "frontendDist": "web" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost; script-src 'self'; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
+    }
+  },
+  "bundle": { "active": false, "icon": ["assets/TaigaRust.ico"] }
+}

@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TaigaRust</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body class="theme-dark">
+  <div id="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">
+          <svg viewBox="0 0 48 48" width="38" height="38" aria-hidden="true">
+            <defs>
+              <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#a78bfa"/>
+                <stop offset="1" stop-color="#ec4899"/>
+              </linearGradient>
+            </defs>
+            <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#lg)"/>
+            <path d="M14 33V17l10 7 10-7v16" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="24" cy="34.5" r="2.6" fill="#fff"/>
+          </svg>
+        </div>
+        <span class="brand-name">TaigaRust</span>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item" data-page="library" onclick="go('library')">
+          <span class="nav-ico" data-ico="library"></span> Библиотека
+        </button>
+        <button class="nav-item" data-page="discover" onclick="go('discover')">
+          <span class="nav-ico" data-ico="compass"></span> Поиск и сезоны
+        </button>
+        <button class="nav-item" data-page="torrents" onclick="go('torrents')">
+          <span class="nav-ico" data-ico="download"></span> Торренты
+        </button>
+        <button class="nav-item" data-page="settings" onclick="go('settings')">
+          <span class="nav-ico" data-ico="settings"></span> Настройки
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div id="sidebar-now" class="mini-now hidden">
+          <div class="mini-eq"><i></i><i></i><i></i><i></i></div>
+          <div class="mini-now-text">
+            <span class="mini-now-label">Сейчас смотрится</span>
+            <span id="mini-now-title" class="mini-now-title">—</span>
+          </div>
+        </div>
+        <div id="sync-pill" class="sync-pill">
+          <span class="dot"></span> <span id="sync-pill-text">Shikimori не подключён</span>
+        </div>
+        <div class="version">v<span id="app-version">3.1.0</span></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div id="now-banner" class="now-banner hidden"></div>
+
+      <section id="page-library" class="page">
+        <header class="page-head">
+          <div>
+            <h1>Моя библиотека</h1>
+            <p id="lib-subtitle" class="muted">Следите за прогрессом и не теряйте ни одной серии</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn" type="button" id="lib-sync" onclick="runSync('full')" disabled>
+              <span data-ico="refresh" aria-hidden="true"></span>
+              <span id="lib-sync-label" aria-live="polite">Синхронизировать</span>
+            </button>
+            <button class="btn btn-primary" onclick="go('discover')"><span data-ico="plus"></span> Добавить аниме</button>
+          </div>
+        </header>
+
+        <div class="tabs" id="status-tabs"></div>
+
+        <div class="toolbar">
+          <div class="search-box">
+            <span data-ico="search"></span>
+            <input id="lib-search" type="text" placeholder="Поиск по библиотеке…" oninput="onLibSearch(this.value)">
+          </div>
+          <div class="sort-controls">
+            <select id="lib-sort" class="select" aria-label="Сортировка" onchange="changeSort('lib', this.value)">
+              <option value="updated">По дате обновления</option>
+              <option value="title">По названию</option>
+              <option value="score">По оценке</option>
+              <option value="progress">По прогрессу</option>
+              <option value="added" selected>По дате добавления</option>
+            </select>
+            <button id="lib-order" class="btn sort-order" onclick="changeSort('lib')" title="По убыванию">↓</button>
+          </div>
+          <details id="lib-genre" class="genre-picker">
+            <summary class="select"><span id="genre-label" class="genre-label">Все жанры</span></summary>
+            <div class="genre-panel">
+              <div class="segmented" role="group" aria-label="Совпадение жанров">
+                <button class="seg-btn active" data-mode="all" aria-pressed="true" onclick="setGenreMode('all', this.closest('details'))">Все выбранные</button>
+                <button class="seg-btn" data-mode="any" aria-pressed="false" onclick="setGenreMode('any', this.closest('details'))">Любой из них</button>
+              </div>
+              <input id="genre-search" class="genre-search input" type="search" placeholder="Найти жанр…" aria-label="Найти жанр" oninput="filterGenreOptions(this.closest('details'))">
+              <div id="genre-options" class="genre-options" onchange="onGenreChange(event.target)"></div>
+              <div id="genre-empty" class="genre-empty muted small hidden"></div>
+              <div class="genre-actions">
+                <span id="genre-count" class="genre-count muted small" aria-live="polite"></span>
+                <button class="btn btn-ghost btn-sm" onclick="resetGenres(this.closest('details'))">Сбросить</button>
+                <button class="btn btn-primary btn-sm" onclick="closeGenres(this.closest('details'))">Готово</button>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <div id="lib-grid" class="card-grid"></div>
+      </section>
+
+      <section id="page-discover" class="page hidden">
+        <header class="page-head">
+          <div>
+            <h1>Поиск и сезоны</h1>
+            <p class="muted">Сезонные чарты и каталог Shikimori</p>
+          </div>
+          <div class="segmented">
+            <button id="disc-tab-season" class="seg-btn active" onclick="setDiscoverTab('season')">Сезонные чарты</button>
+            <button id="disc-tab-search" class="seg-btn" onclick="setDiscoverTab('search')">Поиск</button>
+          </div>
+        </header>
+
+        <div class="toolbar">
+          <div id="discover-season-controls" class="disc-filters">
+            <select id="season-select" class="select">
+              <option value="WINTER">Зима</option>
+              <option value="SPRING">Весна</option>
+              <option value="SUMMER">Лето</option>
+              <option value="FALL">Осень</option>
+            </select>
+            <select id="year-select" class="select"></select>
+          </div>
+
+          <div id="discover-search-controls" class="search-box grow hidden">
+            <span data-ico="search"></span>
+            <input id="disc-search-input" type="text" placeholder="Название аниме (латиницей или японским)…" onkeydown="if(event.key==='Enter') loadSearch(1)">
+          </div>
+          <details id="disc-genre" class="genre-picker"></details>
+          <div class="sort-controls">
+            <select id="disc-sort" class="select" aria-label="Сортировка загруженных результатов" onchange="changeSort('disc', this.value)">
+              <option value="popularity">По популярности</option>
+              <option value="score">По оценке</option>
+              <option value="episodes">По числу серий</option>
+              <option value="title">По названию</option>
+              <option value="aired_on">По дате выхода</option>
+            </select>
+            <button id="disc-order" class="btn sort-order" onclick="changeSort('disc')" title="По убыванию">↓</button>
+          </div>
+          <button id="disc-refresh" class="btn btn-ghost" onclick="loadSeason(1)"><span data-ico="refresh"></span> Обновить</button>
+          <button id="disc-find" class="btn btn-primary hidden" onclick="loadSearch(1)">Найти</button>
+        </div>
+
+        <div id="disc-grid" class="card-grid"></div>
+        <div id="disc-more" class="more-row"></div>
+      </section>
+
+      <section id="page-torrents" class="page hidden">
+        <header class="page-head">
+          <div>
+            <h1>Торренты</h1>
+            <p class="muted">RSS-ленты релизов, фильтры и безопасная загрузка .torrent</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn btn-ghost" onclick="fetchAllFeeds()"><span data-ico="refresh"></span> Обновить ленты</button>
+            <button class="btn btn-primary" onclick="openFeedModal()"><span data-ico="plus"></span> Добавить ленту</button>
+          </div>
+        </header>
+
+        <div id="feeds-list" class="feeds-list"></div>
+
+        <div class="toolbar">
+          <label class="check"><input type="checkbox" id="rel-only-matched" onchange="state.torrents.onlyMatched=this.checked; loadReleases()"> Только релизы из моей библиотеки</label>
+          <label class="check"><input type="checkbox" id="rel-russian-audio" onchange="loadReleases()"> Только русская озвучка</label>
+          <button type="button" class="btn btn-sm hidden" id="rel-clear-feed" onclick="state.torrents.feedId=null; loadReleases()"> Показать все ленты</button>
+          <span class="grow"></span>
+          <span class="muted small" id="rel-count"></span>
+        </div>
+
+        <div id="releases-table" class="releases"></div>
+      </section>
+
+      <section id="page-settings" class="page hidden">
+        <header class="page-head">
+          <div>
+            <h1>Настройки</h1>
+            <p class="muted">Аккаунт, детектор просмотра, оформление, торренты и данные</p>
+          </div>
+        </header>
+
+        <div class="settings-grid" id="settings-root"></div>
+      </section>
+    </main>
+  </div>
+
+  <div id="modal-root" class="modal-root hidden" onclick="if(event.target===this) closeModal()">
+    <div class="modal" id="modal-box"></div>
+  </div>
+
+  <div id="toasts" class="toasts"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

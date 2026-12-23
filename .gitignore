@@ -1,0 +1,25 @@
+# Local toolchain and generated build output
+/RustTools/
+/TaigaRust/target/
+/TaigaRust/gen/schemas/
+*.exe
+*.dll
+
+# Local library, exports and browser profile
+library.json
+library.tmp
+app.lock
+TaigaRust-*.json
+TaigaRust-*.xml
+# Also protect timestamped exports from earlier versions.
+Taiga*-[0-9]*.json
+Taiga*-[0-9]*.xml
+webview2/
+
+# Backups, logs and desktop metadata
+*.bak
+*.backup
+*.magnet-backup
+*.log
+.DS_Store
+Thumbs.db
