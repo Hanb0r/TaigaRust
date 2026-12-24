@@ -581,7 +581,7 @@ async function init() {
     state.activity = b.activity || [];
     state.settings = b.settings || {};
     state.syncRunning = !!b.sync_running;
-    $('#app-version').textContent = b.version || '3.1.0';
+    $('#app-version').textContent = b.version || '3.2.1';
     applyTheme();
     applyLanguage(state.settings.title_language);
     handleNowPlaying(b.now_playing);

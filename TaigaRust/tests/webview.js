@@ -8,6 +8,11 @@
     throw new Error(label + ' — ' + document.body.innerText.slice(-280));
   };
   await until('bootstrap', () => state.bootstrap && state.page === 'library');
+  const status = await api('/api/status');
+  if (!status.version || status.version !== state.bootstrap.version ||
+      document.querySelector('#app-version').textContent !== status.version) {
+    throw Error('Version mismatch between status, bootstrap and sidebar');
+  }
   if (document.title !== 'TaigaRust' || document.querySelector('.brand-name').textContent !== 'TaigaRust') {
     throw Error('Expected TaigaRust window title and sidebar');
   }

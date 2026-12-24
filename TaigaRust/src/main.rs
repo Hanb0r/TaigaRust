@@ -516,6 +516,7 @@ fn route(method: &str, path: &str, q: Query, raw: &str) -> Result<V> {
         Ok(i)
     };
     match (method, parts.as_slice()) {
+        ("GET", ["status"]) => Ok(json!({"version":env!("CARGO_PKG_VERSION")})),
         ("GET", ["bootstrap"]) => {
             let d = db();
             Ok(
