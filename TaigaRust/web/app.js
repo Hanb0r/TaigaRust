@@ -93,6 +93,9 @@ const english = {
   "Песок": "Sand",
   "Графит": "Graphite",
   "Тема оформления": "Theme",
+  "Матовое стекло": "Frosted Glass",
+  "Прозрачность стекла": "Glass opacity",
+  "Полупрозрачные панели и размытие фона окна, если поддерживается": "Translucent panels and window blur where supported",
   "Синхронизация…": "Syncing…",
   "Загрузить список из Shikimori и отправить локальные изменения": "Download your Shikimori list and upload local changes",
   "Подключить Shikimori в настройках": "Connect Shikimori in Settings",
@@ -630,9 +633,21 @@ async function selectTheme(input) {
   }
 }
 
+function applyGlassOpacity(percent) {
+  document.documentElement.style.setProperty('--glass-alpha', percent / 100);
+  const output = $('#glass-opacity-value');
+  if (output) output.value = `${percent}%`;
+}
+
 function applyTheme() {
   const theme = currentTheme();
   document.body.className = `theme-${theme}`;
+  const frosted = state.settings.frosted_glass !== false;
+  document.body.classList.toggle('frosted', frosted);
+  const slider = $('#glass-opacity');
+  if (slider) slider.disabled = !frosted;
+  applyGlassOpacity(state.settings.glass_opacity ?? 75);
+  document.body.classList.toggle('native-backdrop', !!state.bootstrap?.native_backdrop);
 }
 function applyLanguage(lang) {
   language = lang === 'en' || lang === 'english' ? 'en' : 'ru';
@@ -1881,6 +1896,7 @@ async function saveTorrentNetwork() {
 
 function renderSettings() {
   const s = state.settings; const b = state.bootstrap || {};
+  const opacity = s.glass_opacity ?? 75;
   const players = b.players || [];
   const lastSync = b.last_sync;
   const syncInfo = lastSync
@@ -1942,6 +1958,15 @@ function renderSettings() {
     <div class="set-card">
       <h3><span class="ico">${ico('monitor', 16)}</span> ${t('Интерфейс')}</h3>
       ${themePicker()}
+      ${toggleRow('frosted_glass', t('Матовое стекло'), t('Полупрозрачные панели и размытие фона окна, если поддерживается'), s.frosted_glass !== false)}
+      <div class="set-row glass-opacity">
+        <label class="lbl" for="glass-opacity"><b>${t('Прозрачность стекла')}</b></label>
+        <div class="ctl">
+          <input id="glass-opacity" type="range" min="20" max="100" step="5" value="${opacity}" ${s.frosted_glass === false ? 'disabled' : ''}
+            oninput="applyGlassOpacity(this.valueAsNumber)" onchange="saveSettingFromEl(this,'glass_opacity','number')">
+          <output id="glass-opacity-value" for="glass-opacity">${opacity}%</output>
+        </div>
+      </div>
       <div class="set-row"><div class="lbl"><b>${t('Язык приложения')}</b><small>${t('Язык интерфейса и названий аниме')}</small></div>
         <div class="ctl"><select id="app-language" aria-label="${t('Язык приложения')}" class="select" onchange="saveSettingFromEl(this,'title_language','text',true)">
           <option value="ru" ${language === 'ru' ? 'selected' : ''}>Русский</option>
@@ -2061,7 +2086,7 @@ function renderSettings() {
 function toggleRow(key, title, subtitle, checked) {
   return `<div class="set-row">
     <div class="lbl"><b>${esc(title)}</b><small>${esc(subtitle)}</small></div>
-    <label class="switch"><input type="checkbox" data-key="${key}" data-type="bool" ${checked ? 'checked' : ''} onchange="saveSettingFromEl(this,'${key}','bool')"><i></i></label>
+    <label class="switch"><input type="checkbox" aria-label="${esc(title)}" data-key="${key}" data-type="bool" ${checked ? 'checked' : ''} onchange="saveSettingFromEl(this,'${key}','bool')"><i></i></label>
   </div>`;
 }
 
@@ -2070,18 +2095,37 @@ async function saveSettingFromEl(el, key, type, apply = false) {
   if (type === 'bool') value = el.checked;
   else if (type === 'number') value = Number(el.value || 0);
   else value = el.value;
+  const glass = key === 'frosted_glass';
+  const previous = state.settings.frosted_glass !== false;
+  if (glass) {
+    state.settings.frosted_glass = value;
+    applyTheme();
+  }
   try {
-    if (key === 'title_language') el.disabled = true;
+    if (glass || key === 'title_language') el.disabled = true;
     const res = await api('/api/settings', 'PUT', { [key]: value });
     state.settings[key] = res.settings?.[key] ?? value;
-    if (key === 'title_language') {
+    if (glass) {
+      state.bootstrap.native_backdrop = res.native_backdrop;
+      applyTheme();
+    } else if (key === 'title_language') {
       $('#toasts').replaceChildren();
       applyLanguage(value);
     } else if (apply) applyTheme();
   } catch (e) {
+    if (glass) {
+      el.checked = state.settings.frosted_glass = previous;
+      applyTheme();
+    }
+    if (key === 'glass_opacity') {
+      el.value = state.settings.glass_opacity ?? 75;
+      applyGlassOpacity(el.valueAsNumber);
+    }
     if (key === 'title_language') el.value = language;
     toast(e.message, 'error');
-  } finally { el.disabled = false; }
+  } finally {
+    if (glass || key === 'title_language') el.disabled = false;
+  }
 }
 
 function renderWatchFolderActions() {

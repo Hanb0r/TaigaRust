@@ -92,6 +92,10 @@ fn language(value: &V) -> &'static str {
     }
 }
 
+fn glass_opacity(value: &V) -> i64 {
+    value.as_i64().unwrap_or(75).clamp(20, 100)
+}
+
 fn load() -> Result<V> {
     let path = DIR.join("library.json");
     let mut d: V = if path.exists() {
@@ -110,10 +114,13 @@ fn load() -> Result<V> {
     settings["auto_push_shikimori"] = json!(true);
     settings["minimize_to_tray"] = json!(false);
     settings["close_to_tray"] = json!(true);
+    settings["frosted_glass"] = json!(true);
     // Load only supported preferences and the account's display settings.
     if let Some(saved) = d["settings"].as_object() {
         for (key, value) in saved {
-            if matches!(key.as_str(), "minimize_to_tray" | "close_to_tray") && !value.is_boolean() {
+            if matches!(key.as_str(), "minimize_to_tray" | "close_to_tray" | "frosted_glass")
+                && !value.is_boolean()
+            {
                 continue;
             }
             if settings.get(key).is_some() || key.starts_with("shikimori_") {
@@ -121,6 +128,7 @@ fn load() -> Result<V> {
             }
         }
     }
+    settings["glass_opacity"] = json!(glass_opacity(&d["settings"]["glass_opacity"]));
     settings["title_language"] = json!(language(&settings["title_language"]));
     d["settings"] = settings;
     d["settings"]["rutracker_configured"] = json!(d["rutracker_jackett"].is_array());
@@ -552,16 +560,19 @@ fn route(method: &str, path: &str, q: Query, raw: &str) -> Result<V> {
             let settings = &mut d["settings"];
             for (k, v) in b.as_object().context("settings")? {
                 ensure!(!k.starts_with("shikimori") && settings.get(k).is_some());
-                if matches!(k.as_str(), "auto_push_shikimori" | "minimize_to_tray" | "close_to_tray") {
+                if matches!(
+                    k.as_str(),
+                    "auto_push_shikimori" | "minimize_to_tray" | "close_to_tray" | "frosted_glass"
+                ) {
                     ensure!(v.is_boolean());
                 }
                 if feeds::NETWORK_KEYS.contains(&k.as_str()) {
                     feeds::validate_network_setting(k, v)?;
                 }
-                settings[k] = if k == "title_language" {
-                    json!(language(v))
-                } else {
-                    v.clone()
+                settings[k] = match k.as_str() {
+                    "title_language" => json!(language(v)),
+                    "glass_opacity" => json!(glass_opacity(v)),
+                    _ => v.clone(),
                 };
             }
             Ok(json!({"settings":settings}))
@@ -611,6 +622,46 @@ fn native_theme(name: &str) -> tauri::Theme {
     }
 }
 
+fn set_backdrop(window: &WebviewWindow, enabled: bool) -> bool {
+    use windows_sys::Win32::Foundation::HWND;
+
+    // The manifest enables Foundation but not the windows-sys DWM bindings.
+    #[link(name = "dwmapi.dll", kind = "raw-dylib")]
+    unsafe extern "system" {
+        fn DwmExtendFrameIntoClientArea(hwnd: HWND, margins: *const [i32; 4]) -> i32;
+        fn DwmSetWindowAttribute(hwnd: HWND, attr: u32, value: *const i32, size: u32) -> i32;
+    }
+    const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
+    const NONE: i32 = 1;
+    const MICA: i32 = 2;
+    const ACRYLIC: i32 = 3;
+
+    let Ok(hwnd) = window.hwnd() else {
+        return false;
+    };
+    // MARGINS consists of four consecutive signed ints (left, right, top, bottom).
+    // SAFETY: DWM reads the array synchronously. Negative margins cover the entire client.
+    let extend = |margin: i32| unsafe {
+        DwmExtendFrameIntoClientArea(hwnd.0, &[margin; 4]) >= 0
+    };
+    // SAFETY: DWM reads one 32-bit backdrop enum for the duration of the call.
+    let set = |kind: i32| unsafe {
+        DwmSetWindowAttribute(
+            hwnd.0,
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            &kind,
+            std::mem::size_of_val(&kind) as u32,
+        ) >= 0
+    };
+    if enabled && (set(ACRYLIC) || set(MICA)) && extend(-1) {
+        true
+    } else {
+        set(NONE);
+        extend(0);
+        false
+    }
+}
+
 fn dispatch(method: &str, path: &str, raw: &str) -> Result<V> {
     ensure!(path.starts_with("/api/"), "Неизвестный запрос");
     ensure!(raw.len() <= 32_000_000, "Размер данных превышает 32 МБ");
@@ -628,11 +679,14 @@ async fn request(
     path: String,
     raw: String,
 ) -> Result<V, String> {
-    let theme_change = method == "PUT"
-        && path == "/api/settings"
-        && serde_json::from_str::<V>(&raw).is_ok_and(|v| v.get("theme").is_some());
+    let changes = (method == "PUT" && path == "/api/settings")
+        .then(|| serde_json::from_str::<V>(&raw).ok())
+        .flatten();
+    let theme_change = changes.as_ref().is_some_and(|v| v.get("theme").is_some());
+    let backdrop = path == "/api/bootstrap"
+        || changes.as_ref().is_some_and(|v| v.get("frosted_glass").is_some());
     // Blocking network and filesystem work must stay off the WebView2 event loop.
-    let response = tauri::async_runtime::spawn_blocking(move || dispatch(&method, &path, &raw))
+    let mut response = tauri::async_runtime::spawn_blocking(move || dispatch(&method, &path, &raw))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
@@ -645,6 +699,10 @@ async fn request(
             .set_theme(Some(native_theme(name)))
             .map_err(|e| e.to_string())?;
     }
+    if backdrop {
+        let enabled = response["settings"]["frosted_glass"] == true;
+        response["native_backdrop"] = json!(set_backdrop(&window, enabled));
+    }
     Ok(response)
 }
 
@@ -656,6 +714,8 @@ fn desktop() -> Result<()> {
             let window =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                     .title("TaigaRust")
+                    .transparent(true)
+                    .background_color(tauri::window::Color(0, 0, 0, 0))
                     .inner_size(1320., 840.)
                     .min_inner_size(980., 640.)
                     .center()
@@ -766,6 +826,15 @@ mod library_tests {
             let ids: Vec<_> = arr(&result["items"]).iter().map(|a| n(&a["id"])).collect();
             assert_eq!(ids, expected);
         }
+    }
+
+    #[test]
+    fn glass_opacity_limits() {
+        assert_eq!(glass_opacity(&V::Null), 75);
+        assert_eq!(glass_opacity(&json!(42.5)), 75);
+        assert_eq!(glass_opacity(&json!(-1)), 20);
+        assert_eq!(glass_opacity(&json!(55)), 55);
+        assert_eq!(glass_opacity(&json!(101)), 100);
     }
 
     #[test]

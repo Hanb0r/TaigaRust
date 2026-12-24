@@ -99,7 +99,7 @@ body, .theme-sample {
 }
 
 * { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
+html, body { width: 100%; height: 100%; margin: 0; background: transparent; }
 body {
   font-family: var(--font);
   background: var(--bg);
@@ -133,7 +133,7 @@ a { color: var(--accent-a); text-decoration: none; }
 svg { display: inline-block; vertical-align: middle; }
 
 /* ---------------- Layout ---------------- */
-#app { position: relative; z-index: 1; display: flex; height: 100vh; }
+#app { position: relative; z-index: 1; display: flex; width: 100%; height: 100%; }
 
 .sidebar {
   width: 228px; flex: 0 0 228px; display: flex; flex-direction: column;
@@ -189,7 +189,7 @@ body.theme-light .brand-logo stop:first-child { stop-color: var(--accent-text); 
 .version { font-size: 11px; color: var(--muted); text-align: center; opacity: .7; }
 
 .main { flex: 1 1 auto; min-width: 0; overflow-y: auto; padding: 26px 32px 48px; }
-.page { max-width: 1320px; margin: 0 auto; animation: fadeUp .22s ease; }
+.page { animation: fadeUp .22s ease; }
 @keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 20px; }
 .page-head h1 { font-size: 27px; letter-spacing: -.6px; }
@@ -312,7 +312,7 @@ textarea.input { width: 100%; resize: vertical; min-height: 70px; }
 .tab.active .tab-count { background: rgba(255, 255, 255, .14); color: var(--text); }
 
 /* ---------------- Now playing banner ---------------- */
-.now-banner { max-width: 1320px; margin: 0 auto 20px; }
+.now-banner { margin-bottom: 20px; }
 .np-card {
   position: relative; display: flex; gap: 18px; align-items: center; padding: 16px 18px;
   border-radius: 18px; background: var(--panel); border: 1px solid rgba(var(--tone-a), .4);
@@ -501,6 +501,12 @@ textarea.input { width: 100%; resize: vertical; min-height: 70px; }
 .set-row .lbl b { font-weight: 600; font-size: 13.5px; }
 .set-row .lbl small { color: var(--muted); font-size: 12px; }
 .set-row .ctl { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.glass-opacity { flex-wrap: wrap; gap: 6px 14px; }
+.glass-opacity .ctl { flex: 1 1 160px; max-width: 260px; margin-left: auto; }
+#glass-opacity { flex: 1; min-width: 0; margin: 0; accent-color: var(--accent-a); cursor: pointer; }
+#glass-opacity:disabled { cursor: default; }
+.glass-opacity output { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
+.glass-opacity:has(:disabled) { color: var(--muted); }
 .set-col { display: flex; flex-direction: column; gap: 8px; }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
 #sync-root > .set-row + .btn-row { margin-block: 14px; }
@@ -613,6 +619,40 @@ body.theme-graphite .btn-danger:hover { background: var(--panel-3); border-color
 body.theme-graphite .tab.active { background: var(--panel-3); }
 body.theme-graphite .modal-root { background: rgba(26,26,28,.72); }
 
+/* Keep the canvas opaque unless DWM accepted a system backdrop. */
+body.frosted.native-backdrop {
+  background: color-mix(in srgb, var(--bg) calc(var(--glass-percent) * .25), transparent);
+}
+body.frosted {
+  --glass-edge: rgba(255, 255, 255, .12);
+  --glass-percent: calc(var(--glass-alpha, 0.75) * 100%);
+  --glass-panel: color-mix(in srgb, var(--panel) var(--glass-percent), transparent);
+  --muted: color-mix(in srgb, var(--text-2) 84%, var(--panel));
+}
+body.frosted:is(.theme-light, .theme-sakura, .theme-sand) {
+  --glass-edge: rgba(0, 0, 0, .08);
+}
+:where(body.frosted) :is(.sidebar, .mini-now, .sync-pill, .np-card, .anime-card,
+    .feed-card, .releases, .set-card, .rec-card, .genre-panel, .modal, .toast) {
+  background-color: var(--glass-panel);
+  backdrop-filter: blur(14px) saturate(130%);
+  border: 1px solid var(--glass-edge);
+}
+body.frosted .sidebar {
+  background-color: color-mix(in srgb, var(--sidebar) var(--glass-percent), transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.frosted *, body.frosted *::before, body.frosted *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  body.frosted :is(.anime-card:hover, .anime-card:hover .card-cover, .rec-card:hover,
+      .add-fab:hover, .mini-btn:enabled:hover, .btn:active, .toast.leaving) {
+    transform: none;
+  }
+}
+
 @media (min-width: 1500px) {
   /* Let the activity log share a row with the other five settings cards. */
   .settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
@@ -622,7 +662,7 @@ body.theme-graphite .modal-root { background: rgba(26,26,28,.72); }
 
 @media (min-width: 1600px) {
   .main { padding-inline: clamp(32px, 2.25vw, 96px); }
-  .page, .now-banner { max-width: none; }
+
   .card-grid { grid-template-columns: repeat(auto-fill, minmax(184px, 1fr)); gap: 20px; }
   .rel-row {
     grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 76px 100px 80px 160px;

@@ -404,6 +404,8 @@ Single JSON file: `%APPDATA%\TaigaRust\library.json`. `load()` validates root ar
 `load()` defaults:
 
 - `theme: dark`
+- `frosted_glass: true` (Settings → Interface → Frosted Glass). The switch updates `body.frosted` immediately across all seven themes and respects reduced motion. Bootstrap and settings saves request Windows Acrylic, then Mica, or None when disabled. If DWM declines, CSS still blurs panels over an opaque page.
+- `glass_opacity: 75` (integer, clamped to 20–100 on load and save). Settings → Interface → Glass opacity previews in 5% steps across all seven themes and saves on change. Turning off Frosted Glass disables the slider and preserves its value.
 - `start_status: PLANNED`
 - `title_language: ru` (default). Settings offers Русский (`ru`) and English (`en`). The removed `romaji` value maps to `ru`, legacy `english` to `en`. The next database write persists the normalized value.
 - `minimize_to_tray: false` and `close_to_tray: true` (Settings → Interface).
@@ -515,12 +517,13 @@ Scan the final `TaigaRust/TaigaRust.exe` for local paths and credentials before 
 
 ### Rust Unit Tests
 
-`cargo test --locked` ran 31 tests. 30 passed, 0 failed and 1 live tracker test was ignored.
+`cargo test --locked` ran 32 tests. 31 passed, 0 failed and 1 live tracker test was ignored.
 
 - `backup::tests::roundtrip`: basic MAL XML export/import.
 - `detector::tests::detection`: season/episode/special parser.
 - `detector::tests::playback_banner_tracks_library_progress_and_session_lifetime`: elapsed time, saved progress, dismissal and idle state.
 - Five local playback tests cover folder names, tagged folders, a second watch root, relaunch after cancellation, and the watch threshold and episode selection.
+- `library_tests::glass_opacity_limits` checks defaults, invalid values and bounds.
 - `library_tests::language_migration` checks current, legacy and invalid language values.
 - `library_tests::genre_filter_and_sort_orders` covers genre filters, defaults and both directions for every criterion.
 - `library_tests::sort_direction_reverses_ties_and_missing_scores` checks exact reversal with tied and missing scores.
@@ -606,6 +609,12 @@ Code/test-confirmed observations only. External outages alone do not count as ap
 - Windows x64. The release script supports a system toolchain or an optional adjacent GNU toolchain.
 
 ### Feature Status
+
+- Frosted backdrop fix (2026-12-24) uses a transparent WebView2 background, full-client DWM margins and a light viewport tint. Edge verified normal and ultrawide CSS sizing and opaque fallback. DWM reported Acrylic (3) before, during and after maximize. `cargo check --locked`, `cargo test --locked` and `.\build.ps1` passed (31 passed, one live test ignored in each suite). EXE hashes matched. The nonfatal `.drectve` warning remains.
+
+- Glass opacity build passed `node --check web/app.js`, `cargo check --locked`, `cargo test --locked`, `.\build.ps1` and `.\build.ps1 -TestUI`. Debug and release each passed 31 tests with one live tracker test ignored. Headless Edge with mock IPC verified preview, save and toggle behavior in both languages across all seven themes. The copied EXE matched the release SHA-256. The existing linker warning about `.drectve` remains.
+
+- Frosted Glass build passed `node --check web/app.js`, `cargo check --locked`, `cargo test --locked`, `.\build.ps1` and `.\build.ps1 -TestUI`. Debug and release each passed 30 tests with one live test ignored. WebView2 covered all seven themes and DWM reported Acrylic (3) on Windows 11. Windows 10 fallback was simulated only. The release EXE matched the copied file by SHA-256. MinGW still reports the nonfatal `.drectve` warning.
 
 - Windows tray build passed offline locked checks, debug and release tests (30 passed, one live test ignored in each), `.\build.ps1` and `.\build.ps1 -TestUI`. The copied EXE matched the release SHA-256. Isolated Windows smoke tests verified both settings, bilingual menus, focus restoration, Exit and icon removal via simulated tray callbacks.
 
