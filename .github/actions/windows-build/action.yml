@@ -1,0 +1,131 @@
+name: Build TaigaRust for Windows x64
+description: Check, test and build the standalone GNU executable
+inputs:
+  release-tag:
+    description: Optional stable tag whose version must match the application
+    required: false
+    default: ''
+outputs:
+  sha256:
+    description: SHA-256 of TaigaRust.exe
+    value: ${{ steps.build.outputs.sha256 }}
+runs:
+  using: composite
+  steps:
+    - name: Install Rust 1.100.1 for Windows x64 GNU
+      shell: pwsh
+      env:
+        TOOLCHAIN: 1.100.1-x86_64-pc-windows-gnu
+      run: |
+        rustup toolchain install $env:TOOLCHAIN --profile minimal
+        if ($LASTEXITCODE) { throw 'GNU Rust install failed' }
+        $sysroot = rustup run $env:TOOLCHAIN rustc --print sysroot
+        if ($LASTEXITCODE) { throw 'Could not locate the Rust sysroot' }
+        "RUSTUP_TOOLCHAIN=$env:TOOLCHAIN" >> $env:GITHUB_ENV
+        "$sysroot\lib\rustlib\x86_64-pc-windows-gnu\bin\self-contained" >> $env:GITHUB_PATH
+
+    - name: Install MinGW-w64 GCC and binutils
+      id: msys2
+      uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
+      with:
+        msystem: MINGW64
+        update: true
+        install: >-
+          mingw-w64-x86_64-gcc
+          mingw-w64-x86_64-binutils
+
+    - name: Select the MinGW-w64 linker and tools
+      shell: pwsh
+      env:
+        MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+      run: |
+        $bin = Join-Path $env:MSYS2_LOCATION 'mingw64/bin'
+        $gcc = Join-Path $bin 'gcc.exe'
+        & $gcc --version
+        if ($LASTEXITCODE) { throw 'MinGW-w64 GCC is unavailable' }
+        & (Join-Path $bin 'windres.exe') --version
+        if ($LASTEXITCODE) { throw 'GNU windres is unavailable' }
+        & (Join-Path $bin 'objdump.exe') --version
+        if ($LASTEXITCODE) { throw 'GNU objdump is unavailable' }
+        $bin >> $env:GITHUB_PATH
+        "CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=$gcc" >> $env:GITHUB_ENV
+
+    - name: Validate release version
+      if: inputs.release-tag != ''
+      shell: pwsh
+      working-directory: TaigaRust
+      env:
+        RELEASE_TAG: ${{ inputs.release-tag }}
+      run: |
+        if ($env:RELEASE_TAG -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z') {
+          throw 'Release tags must be stable versions in vMAJOR.MINOR.PATCH form'
+        }
+        $version = $env:RELEASE_TAG.Substring(1)
+        $metadata = cargo metadata --locked --no-deps --format-version 1
+        if ($LASTEXITCODE) { throw 'Could not read the Cargo package metadata' }
+        $package = ($metadata | ConvertFrom-Json).packages | Where-Object name -CEQ 'taigarust'
+        $tauri = Get-Content -Raw -LiteralPath 'tauri.conf.json' | ConvertFrom-Json
+        if ($package.version -cne $version -or $tauri.version -cne $version) {
+          throw "Tag version $version must match Cargo ($($package.version)) and Tauri ($($tauri.version))"
+        }
+
+    - name: Restore Cargo registry cache
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+        key: cargo-windows-gnu-registry-${{ hashFiles('TaigaRust/Cargo.lock') }}
+
+    - name: Restore locked dependencies
+      shell: pwsh
+      working-directory: TaigaRust
+      run: cargo fetch --locked --target x86_64-pc-windows-gnu
+
+    - name: Check JavaScript syntax
+      shell: pwsh
+      working-directory: TaigaRust
+      run: node --check web/app.js
+
+    - name: Check locked Rust dependencies and code
+      shell: pwsh
+      working-directory: TaigaRust
+      run: cargo check --locked
+
+    - name: Run Rust tests
+      shell: pwsh
+      working-directory: TaigaRust
+      run: cargo test --locked
+
+    - name: Build and verify the standalone EXE
+      id: build
+      shell: pwsh
+      working-directory: TaigaRust
+      run: |
+        .\build.ps1
+        $exe = Get-Item -LiteralPath 'TaigaRust.exe'
+        if ($exe.PSIsContainer -or $exe.Length -le 0 -or $exe.Length -gt 128MB) {
+          throw 'TaigaRust.exe must be a nonempty file within the updater size limit'
+        }
+
+        $headers = objdump.exe -f $exe.FullName
+        if ($LASTEXITCODE -or !($headers -match 'file format pei-x86-64')) {
+          throw 'TaigaRust.exe is not a Windows x64 executable'
+        }
+        $imports = objdump.exe -p $exe.FullName
+        if ($LASTEXITCODE) { throw 'Could not inspect TaigaRust.exe imports' }
+        $dlls = $imports | Select-String 'DLL Name:\s*(\S+)' |
+          ForEach-Object { $_.Matches[0].Groups[1].Value }
+        if (!$dlls) { throw 'Could not identify the Windows executable imports' }
+        foreach ($dll in $dlls) {
+          if ($dll -notmatch '^(api|ext)-ms-win-' -and
+              !(Test-Path -LiteralPath (Join-Path $env:SystemRoot "System32/$dll") -PathType Leaf)) {
+            throw "TaigaRust.exe imports a DLL outside the Windows system libraries: $dll"
+          }
+        }
+
+        $sha256 = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($sha256 -cnotmatch '^[0-9a-f]{64}$') { throw 'Could not calculate SHA-256' }
+        "sha256=$sha256" >> $env:GITHUB_OUTPUT
+        "SHA-256 for TaigaRust.exe: $sha256" >> $env:GITHUB_STEP_SUMMARY
+        Write-Output "SHA-256 for TaigaRust.exe: $sha256"

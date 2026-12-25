@@ -524,9 +524,31 @@ Runs `cargo run --locked --release --features ui-test`. The feature uses a temp 
 
 ### Distribution
 
-Publish a stable GitHub release tagged `X.Y.Z` or `vX.Y.Z` matching the built version. Upload exactly one Windows x64 `TaigaRust.exe` asset with that casing, at most 128 MiB. Verify the API reports `uploaded`, the correct size and a matching `sha256:` digest. Keep the executable standalone.
+Publish a stable GitHub release with a `vMAJOR.MINOR.PATCH` tag that matches the built version. Upload exactly one Windows x64 `TaigaRust.exe` asset with that casing, at most 128 MiB. Verify the API reports `uploaded`, the correct size and a matching `sha256:` digest. Keep the executable standalone.
 
 Scan the final `TaigaRust/TaigaRust.exe` for local paths and credentials before attaching it to GitHub Releases. Distribute this file alone. Users need Microsoft Edge WebView2 Runtime. Never upload the working directory as a release archive.
+
+### GitHub Actions
+
+- **Windows CI** runs on pushes to `main`, pull requests targeting `main`, and manual dispatch from the Actions tab. It requires `contents: read`.
+- **Windows Release** runs when a new `v*` tag is pushed. It accepts only `vMAJOR.MINOR.PATCH` with plain decimal components and no leading zeros. The build compares the version with Cargo's `[package].version` and `tauri.conf.json` before compiling. Update both metadata files and the package version in `Cargo.lock` together for future releases.
+- Both workflows use `windows-2022` x64, Rust `1.100.1-x86_64-pc-windows-gnu` (minimal rustup profile), and MSYS2 `MINGW64` GCC and binutils. The action selects the MinGW linker explicitly and puts its tools and Rust's self-contained GNU tools on PATH. It uses the hosted Node.js, caches only Cargo registry downloads keyed by `Cargo.lock`, and fetches dependencies with `--locked`. The app uses the locked WebView2 SDK archive. The workflows skip the interactive WebView2 test and its runtime installation. Running the distributed app still requires Microsoft Edge WebView2 Runtime.
+- Both builds run `node --check web/app.js`, `cargo check --locked`, `cargo test --locked`, and the existing `.\build.ps1`. The build verifies the x64 EXE, its system imports and its size, reports the EXE's SHA-256 in the log and job summary, and uploads just `TaigaRust.exe` in the `TaigaRust-windows-x64` workflow artifact.
+- A separate publishing job on `ubuntu-24.04` uses `GITHUB_TOKEN` with `contents: write`. It rechecks the EXE checksum and the tag's commit, rejects an existing release or draft, and uses GitHub CLI to create a draft for the existing tag. It publishes only after GitHub reports exactly one uploaded `TaigaRust.exe` with the expected size and matching `sha256:` asset digest.
+
+To test CI, merge the workflow files into `main`, open **Actions → Windows CI → Run workflow**, select `main`, and run it. Check the build summary and compare the reported hash with `Get-FileHash -Algorithm SHA256 .\TaigaRust.exe` after extracting the artifact.
+
+To publish the next stable release, verify CI on its commit and confirm the planned version has no existing tag or release. From that commit in PowerShell, enter the new version without the `v` prefix:
+
+```powershell
+$version = Read-Host 'New stable version'
+git tag -a "v$version" -m "TaigaRust $version"
+if ($LASTEXITCODE -eq 0) { git push origin "refs/tags/v$version" }
+```
+
+Check **Actions → Windows Release** and compare the published executable's GitHub digest with the build summary. Version 3.2.4 already has a published release. Release dispatch is tag-push only.
+
+Hosted runs and live release digest generation have not been verified. GitHub updates its runner images and MSYS2 updates its packages, so the pinned Rust version and lockfile do not guarantee byte-for-byte identical builds. GitHub adds its own source links to release pages. If publication fails after draft creation, inspect the draft. Remove it only if it belongs to the failed run and you intend to rerun that release workflow.
 
 ## 10. Testing
 
