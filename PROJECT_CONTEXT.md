@@ -1,6 +1,6 @@
 # TaigaRust Project Context
 
-TaigaRust 3.2.3 for Windows x64. See the root README for setup in English and `TaigaRust/README.md` for the Russian guide.
+TaigaRust 3.2.4 for Windows x64. See the root README for setup in English and `TaigaRust/README.md` for the Russian guide.
 
 ## 1. Purpose
 
@@ -32,7 +32,7 @@ Typical workflows:
 
 ### Languages and Versions
 
-- Backend: Rust `edition = "2024"`, package `taigarust` `3.2.3` in `TaigaRust/Cargo.toml`.
+- Backend: Rust `edition = "2024"`, package `taigarust` `3.2.4` in `TaigaRust/Cargo.toml`.
 - Frontend: plain HTML/CSS/JavaScript, no npm project or framework.
 
 ### Rust Dependencies in `TaigaRust/Cargo.toml`
@@ -60,7 +60,7 @@ Dev/build dependencies:
 
 ### Tauri and WebView
 
-`TaigaRust/tauri.conf.json`: Tauri 2, `frontendDist: "web"`, `withGlobalTauri: true`, product `TaigaRust`, ID `app.taigarust.desktop`, version `3.2.3`, bundling disabled (`active: false`). `main.rs` creates the main window programmatically. No windows are declared in config.
+`TaigaRust/tauri.conf.json`: Tauri 2, `frontendDist: "web"`, `withGlobalTauri: true`, product `TaigaRust`, ID `app.taigarust.desktop`, version `3.2.4`, bundling disabled (`active: false`). `main.rs` creates the main window programmatically. No windows are declared in config.
 
 Wry requires Microsoft Edge WebView2 Runtime. Profile: `%APPDATA%\TaigaRust\webview2`. JavaScript uses Tauri IPC without a local HTTP listener. Distribute only `TaigaRust.exe`. The loader is statically linked, so no adjacent `WebView2Loader.dll` is needed.
 
@@ -75,6 +75,7 @@ No external frontend libraries.
 ### External APIs and Services
 
 - Shikimori REST: `https://shikimori.io/api/...`.
+- GitHub Releases for TaigaRust updates via `https://api.github.com/repos/Hanb0r/TaigaRust/releases/latest`.
 - Shikimori GraphQL genres: `https://shikimori.io/api/graphql`.
 - Shikimori OAuth: `https://shikimori.io/oauth/token`.
 - Nyaa RSS: `https://nyaa.si/?page=rss&c=1_0&f=0&q=...`.
@@ -93,6 +94,7 @@ Source review found no embedded API keys or passwords. DPAPI encrypts the user�
 - `.gitignore` excludes the optional toolchain, build products, generated schemas, local data, exports, backups and logs.
 
 - `TaigaRust/src/main.rs`: entry point, JSON store, IPC router, library, settings, Tauri window, background jobs.
+- `TaigaRust/src/updater.rs` handles release checks, verified downloads, the Windows update helper and offline fixtures.
 - `TaigaRust/src/backup.rs`: MAL XML/JSON import and export.
 - `TaigaRust/src/detector.rs`: Windows enumeration, filename parser, playback monitor.
 - `TaigaRust/src/feeds.rs`: RSS/HTML/Jackett search, filters, release storage, torrent downloads.
@@ -112,7 +114,7 @@ Source review found no embedded API keys or passwords. DPAPI encrypts the user�
 - `TaigaRust/build.ps1`: release checks, optional UI test, EXE copy.
 - `TaigaRust/README.md`: launch, Shikimori, genres, storage, build.
 
-Tauri embeds `web/` in `main.rs`. `app.js` calls the sole command `request`, which dispatches `/api/...` to `main.rs`, `shiki.rs`, `feeds.rs`, `backup.rs`, and `detector.rs`. `build.rs` tells Cargo to watch `web` and `assets`.
+Tauri embeds `web/` in `main.rs`. `app.js` calls the sole command `request`, which dispatches `/api/...` to `main.rs`, `updater.rs`, `shiki.rs`, `feeds.rs`, `backup.rs`, and `detector.rs`. `build.rs` tells Cargo to watch `web` and `assets`.
 
 ### Support Directory: `RustTools`
 
@@ -128,7 +130,7 @@ Normal startup errors use Windows `MessageBoxW`. `--enrich-genres` prints errors
 
 ### Backend
 
-One Rust process: `DB` is a global `Mutex<V>`, `REV` is the revision, `NOW` tracks the detected window, and `GENRE_JOB` tracks genre enrichment. Shared `HTTP: LazyLock<ureq::Agent>` uses `TaigaRust/3.2.3`, a 22-second timeout, and `native-tls`.
+One Rust process: `DB` is a global `Mutex<V>`, `REV` is the revision, `NOW` tracks the detected window, and `GENRE_JOB` tracks genre enrichment. Shared `HTTP: LazyLock<ureq::Agent>` uses `TaigaRust/3.2.4`, a 22-second timeout, and `native-tls`.
 
 ### Frontend
 
@@ -147,6 +149,7 @@ window.__TAURI__.core.invoke('request', { path, method, raw })
 Main routes:
 
 - `GET /api/status` returns the application version over Tauri IPC.
+- `GET /api/update/status`, `POST /api/update/check`, `POST /api/update/download` and `POST /api/update/install` return update snapshots. Bootstrap and events include `update` with its own revision, state, release details, byte counts, install eligibility and error code.
 - `/api/bootstrap`, `/api/events`
 - `/api/library`, `/api/library/:id`, `/api/library/:id/progress`, `/api/library/:id/refresh`, `/api/library/enrich-genres`
 - `GET /api/library` computes `next_episode` and `has_next_episode` per item. `GET /api/library/:id/next-file` returns `{episode, available, active}`.
@@ -202,6 +205,13 @@ Startup, JSON store, settings, library, IPC router, Tauri window, genre jobs.
 Shikimori-derived records add local `id`, `list_status`, `progress`, `score`, `notes`, `added_at`, `updated_at`, `dirty`, `changed`. Statuses: `PLANNED`, `COMPLETED`, `DROPPED`, `ON_HOLD`, `WATCHING`. Scores: 0–100.
 
 `library_tests` covers genre filtering/sorting, retries for empty/incomplete genres, and one-time legacy genre marker migration.
+
+### `TaigaRust/src/updater.rs`
+
+- A mutex reserves one check, download or install at a time. Manual operations run on the IPC blocking pool. A startup thread checks at most once per 12 hours using the profile's `update-check.timestamp`. Automatic checks never download or install. Test profiles disable updater operations. Debug builds disable downloads and installation.
+- The fixed latest-release endpoint uses native TLS, a 20-second timeout, a 1 MiB JSON limit and no redirects. Drafts and prereleases are ignored. The tag must be numerically newer than `CARGO_PKG_VERSION`. The backend constructs and matches the exact GitHub page and download URLs. It accepts no frontend download URL or credentials. Only HTTPS redirects to `release-assets.githubusercontent.com` and `objects.githubusercontent.com` are allowed, up to three hops.
+- Downloads have a 180-second budget. An exclusive temporary file is deleted on close. Verification checks the exact byte count, Windows CNG SHA-256 and AMD64 PE32+ executable headers, sections and entry point. Missing or invalid digests permit only a manual GitHub fallback. HTTPS and a digest supplied by GitHub do not provide independent publisher code signing.
+- Installation requires a verified handle and explicit confirmation of that version. Rust pins `current_exe()` at startup. A hidden system Windows PowerShell process receives a fixed command, paths and hashes as environment data, and the verified bytes over stdin. It checks a new sibling file before acknowledging readiness. TaigaRust drains active database writes and requests Tauri exit. The helper waits for the original process, checks the old image, moves it to a unique backup, moves the replacement into place, rechecks it under a read lock and launches without elevation. A failed move or launch restores the old file when possible. Successful launch triggers backup cleanup. The helper never operates on profile or library data.
 
 ### `TaigaRust/src/backup.rs`
 
@@ -288,6 +298,7 @@ Main functions:
 - `loadFeeds()`, `saveFeed()`, `fetchFeed()`, `fetchAllFeeds()`, `deleteFeed()`: RSS feeds.
 - `loadReleases()`, `renderReleases()`, `downloadRelease()`: results and downloads/magnets.
 - `renderSettings()`, `saveSettingFromEl()`, `saveRuTracker()`, `saveWatchFolders()`: settings.
+- `acceptUpdate()` ignores stale snapshots. `renderUpdate()` updates the bilingual Settings card and displays release notes as plain text. `notifyUpdate()` links to the card. `requestUpdate()`, `confirmUpdate()` and `openUpdatePage()` handle actions, confirmation and the official GitHub fallback.
 - `loginShikimori()`, `logoutShikimori()`, `runSync()`: manual sync.
 - `testParser()`, `refreshPlayers()`, `handleNowPlaying()`, `resolveCandidate()`: detector.
 - `handleNowPlaying()` uses `/api/events` → `now.playing` for the title, episode, `elapsed_seconds`, `threshold_seconds` and `scrobbled`. The banner updates every 2.5s, shows elapsed time against 10:00 or a counted confirmation, and hides when tracking ends.
@@ -302,7 +313,7 @@ Four static pages:
 1. `#page-library`: status tabs, search, sort, genre picker, cards.
 2. `#page-discover`: seasonal charts and search, season/year/genre/sort, cards, Show More.
 3. `#page-torrents`: feeds, library-only/Russian-audio-only filters, release table.
-4. `#page-settings`: dynamic cards for Shikimori, interface, detector, torrents, data, and log.
+4. `#page-settings`: dynamic cards for Shikimori, interface, detector, torrents, data, updates and log.
 
 Shared elements: sidebar, sync-pill, now-playing banner, modal-root, toasts. Inline `onclick/onchange/oninput` call global functions in `app.js`.
 
@@ -414,6 +425,7 @@ Single JSON file: `%APPDATA%\TaigaRust\library.json`. `load()` validates root ar
 - `auto_add_detected: false`
 - `auto_scrobble: false`
 - `auto_push_shikimori: true` (toggle in Settings → Shikimori)
+- `auto_check_updates: true` (Settings → Updates). Load and save validate a boolean. The preference uses the existing settings store.
 - `watch_folders: []`
 - `torrent_dir: %APPDATA%\TaigaRust\torrents`
 - `torrent_auto_open: false`
@@ -512,13 +524,17 @@ Runs `cargo run --locked --release --features ui-test`. The feature uses a temp 
 
 ### Distribution
 
+Publish a stable GitHub release tagged `X.Y.Z` or `vX.Y.Z` matching the built version. Upload exactly one Windows x64 `TaigaRust.exe` asset with that casing, at most 128 MiB. Verify the API reports `uploaded`, the correct size and a matching `sha256:` digest. Keep the executable standalone.
+
 Scan the final `TaigaRust/TaigaRust.exe` for local paths and credentials before attaching it to GitHub Releases. Distribute this file alone. Users need Microsoft Edge WebView2 Runtime. Never upload the working directory as a release archive.
 
 ## 10. Testing
 
 ### Rust Unit Tests
 
-`cargo test --locked` ran 32 tests. 31 passed, 0 failed and 1 live tracker test was ignored.
+`cargo test --locked` ran 45 tests. 44 passed, 0 failed and 1 live tracker test was ignored.
+
+- Thirteen updater tests cover numeric comparisons, release JSON and eligibility, asset and redirect validation, size, SHA-256 vectors, synthetic PE images, HTTP failures, loopback timeouts, startup throttling, operation exclusion and confirmation. The Windows helper waits for a disposable process to exit and swaps temporary text fixtures. Tests force a failed move and simulate successful and failed launches to check rollback and cleanup.
 
 - `backup::tests::roundtrip`: basic MAL XML export/import.
 - `detector::tests::detection`: season/episode/special parser.
@@ -548,9 +564,13 @@ After §9 setup, run `cargo test --locked` or target a test with `cargo test --l
 
 ### WebView2 UI Test
 
+The updater scenarios use mocked actions and events, real isolated settings writes and bilingual UI controls. They cover available and current versions, notification navigation, safe notes, missing digests, rate limits, progress, cancellation, confirmation and all seven themes. They never download an update or replace an executable.
+
 `tests/webview.js` covers bootstrap, default sort/genre filter, import, progress edits, all themes, parser, feed creation/deletion, catalog search with `window.testCatalog`, bulk import of 673 records, genre filters, XML/JSON export, and genre refresh settings. Requires `ui-test`, usually via `.\build.ps1 -TestUI`.
 
 ### Coverage Gaps
+
+- Live GitHub release metadata, CDN delivery and a real two-version restart remain unverified. PowerShell policy, write permissions or file locks can prevent replacement. Rollback ends at successful process creation. A later crash, power loss or persistent lock may require manual recovery from a sibling `.bak` or cleanup of a `.tmp` file.
 
 - No full automated UI test without WebView2.
 - Offline tracker fixtures are synthetic. Existing loopback tests leave external network contracts unverified.
@@ -580,7 +600,7 @@ Code/test-confirmed observations only. External outages alone do not count as ap
    - Check — Use a fixture with `td.leechmed b` and inspect `renderReleases()` markup.
 
 4. **Bootstrap omits some frontend fields.**
-   - Location — `web/app.js::init()` reads `b.sync_running` and `b.import_progress`, `renderSettings()` reads `b.last_sync`, and `main.rs::route("GET", ["bootstrap"])` returns only version/data_dir/counts/settings/activity/players/now_playing.
+   - Location — `web/app.js::init()` reads `b.sync_running` and `b.import_progress`, `renderSettings()` reads `b.last_sync`, and `main.rs::route("GET", ["bootstrap"])` returns only version/data_dir/counts/settings/activity/players/now_playing/update.
    - Effect — These branches receive no bootstrap values. `state.syncRunning` tracks active sync separately.
    - Likely cause — Frontend compatibility with an older API.
    - Check — Call `/api/bootstrap` via UI IPC or a temporary diagnostic and compare keys against `app.js` reads.
@@ -588,7 +608,7 @@ Code/test-confirmed observations only. External outages alone do not count as ap
 ## 12. Development Rules
 
 - Read this file before each task, then inspect only relevant files.
-- Library/IPC/settings: `TaigaRust/src/main.rs`. Shikimori: `src/shiki.rs`. Torrent/RSS: `src/feeds.rs`. Detector: `src/detector.rs`. Backup/import: `src/backup.rs`. Windows icon: `src/taskbar.rs`.
+- Library/IPC/settings: `TaigaRust/src/main.rs`. Updater: `src/updater.rs`. Shikimori: `src/shiki.rs`. Torrent/RSS: `src/feeds.rs`. Detector: `src/detector.rs`. Backup/import: `src/backup.rs`. Windows icon: `src/taskbar.rs`.
 - Screens and UI calls: `TaigaRust/web/index.html` and `web/app.js`. Styles: `web/styles.css`.
 - Keep `Cargo.toml` and `Cargo.lock` in sync. Understand the generator before editing generated `gen/schemas/*` by hand.
 - Removing `Cargo.lock`, `build.rs`, `tauri.conf.json`, `assets/` or `tests/webview.js` requires an explicit reason and build verification.
@@ -606,10 +626,14 @@ Code/test-confirmed observations only. External outages alone do not count as ap
 ### Date and Version
 
 - Context created 2026-12-23.
-- Version `3.2.3` in `TaigaRust/Cargo.toml`, `tauri.conf.json`, and the UI default.
+- Version `3.2.4` in `TaigaRust/Cargo.toml`, the application entry in `Cargo.lock`, `tauri.conf.json`, and the UI fallback.
 - Windows x64. The release script supports a system toolchain or an optional adjacent GNU toolchain.
 
 ### Feature Status
+
+- Version 3.2.4 release verification passed `node --check web/app.js`, `cargo check --locked`, `cargo test --locked`, and `.\build.ps1` with the offline GNU toolchain and the app closed. Debug and release each passed 44 tests, with one live tracker test ignored in each. The locked dependency versions were unchanged. Windows file and product metadata report 3.2.4. Status and bootstrap use `CARGO_PKG_VERSION`, which also supplies the installed-version baseline documented for the updater. The updater version comparison and no-downgrade tests passed. The copied EXE matched `target\release\taigarust.exe` with SHA-256 `5EF27C2B6F71D5DBC1E4B4C0594B1995A4BF9A89425DA1EA07DF834C0D8EDC87`. A targeted ASCII and UTF-16 executable scan found the 3.2.4 User-Agent and no local build paths or credential values matching the scanned patterns. MinGW emitted the existing nonfatal `.drectve` warning. `-TestUI` was skipped. The runtime IPC check was blocked before launch and no live update was performed.
+
+- GitHub updater verification on 3.2.3 passed `node --check` for `web/app.js` and `tests/webview.js`, `cargo check --locked`, `cargo test --locked`, `.\build.ps1` and `.\build.ps1 -TestUI` with offline Cargo. Debug and release each passed 44 tests with 1 live tracker test ignored. WebView2 passed with mocked updates, both languages, seven themes and 674 records. The copied EXE and release target matched by SHA-256. The existing MinGW `.drectve` warning and unused monitor warnings in UI-test builds remain. No live update was performed.
 
 - Sidebar navigation shows mounted pages immediately and defers refresh until after paint. Revision and filter keys reuse unchanged views. JS syntax, 40 simulated tab switches, locked tests (31 passed, one ignored), WebView2 (674 records, seven themes) and the locked release build passed. Copied EXE SHA-256 matched. Frame times unmeasured.
 

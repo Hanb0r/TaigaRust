@@ -16,7 +16,7 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tauri::{WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 mod backup;
 #[cfg(all(target_arch = "x86_64", target_os = "windows", target_env = "gnu"))]
 mod webview2_loader;
@@ -24,6 +24,7 @@ mod detector;
 mod feeds;
 mod shiki;
 mod taskbar;
+mod updater;
 #[cfg(feature = "ui-test")]
 mod ui_test;
 type Query = HashMap<String, String>;
@@ -112,13 +113,17 @@ fn load() -> Result<V> {
         settings[key] = json!("");
     }
     settings["auto_push_shikimori"] = json!(true);
+    settings["auto_check_updates"] = json!(true);
     settings["minimize_to_tray"] = json!(false);
     settings["close_to_tray"] = json!(true);
     settings["frosted_glass"] = json!(true);
     // Load only supported preferences and the account's display settings.
     if let Some(saved) = d["settings"].as_object() {
         for (key, value) in saved {
-            if matches!(key.as_str(), "minimize_to_tray" | "close_to_tray" | "frosted_glass")
+            if matches!(
+                key.as_str(),
+                "minimize_to_tray" | "close_to_tray" | "frosted_glass" | "auto_check_updates"
+            )
                 && !value.is_boolean()
             {
                 continue;
@@ -136,6 +141,7 @@ fn load() -> Result<V> {
 }
 fn update(f: impl FnOnce(&mut V) -> Result<V>) -> Result<V> {
     let mut guard = db();
+    ensure!(!updater::restarting(), "TaigaRust");
     let mut d = guard.clone();
     let result = f(&mut d)?;
     let tmp = DIR.join("library.tmp");
@@ -517,17 +523,18 @@ fn route(method: &str, path: &str, q: Query, raw: &str) -> Result<V> {
     };
     match (method, parts.as_slice()) {
         ("GET", ["status"]) => Ok(json!({"version":env!("CARGO_PKG_VERSION")})),
+        (_, ["update", action]) => updater::route(method, action, &b),
         ("GET", ["bootstrap"]) => {
             let d = db();
             Ok(
-                json!({"version":env!("CARGO_PKG_VERSION"),"data_dir":*DIR,"counts":counts(&d),"settings":d["settings"],"activity":d["activity"],"players":detector::players(),"now_playing":detector::now_playing(&d)}),
+                json!({"version":env!("CARGO_PKG_VERSION"),"data_dir":*DIR,"counts":counts(&d),"settings":d["settings"],"activity":d["activity"],"players":detector::players(),"now_playing":detector::now_playing(&d),"update":updater::status()}),
             )
         }
         ("GET", ["events"]) => {
             let now = detector::now_playing(&db());
             let genres = GENRE_JOB.lock().unwrap();
             Ok(
-                json!({"revision":REV.load(Ordering::Relaxed),"now":now,
+                json!({"revision":REV.load(Ordering::Relaxed),"now":now,"update":updater::status(),
                 "genres":{"running":genres.running,"result":genres.result}}),
             )
         }
@@ -563,7 +570,8 @@ fn route(method: &str, path: &str, q: Query, raw: &str) -> Result<V> {
                 ensure!(!k.starts_with("shikimori") && settings.get(k).is_some());
                 if matches!(
                     k.as_str(),
-                    "auto_push_shikimori" | "minimize_to_tray" | "close_to_tray" | "frosted_glass"
+                    "auto_push_shikimori" | "minimize_to_tray" | "close_to_tray"
+                        | "frosted_glass" | "auto_check_updates"
                 ) {
                     ensure!(v.is_boolean());
                 }
@@ -691,6 +699,9 @@ async fn request(
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
+    if updater::restarting() {
+        window.app_handle().exit(0);
+    }
     if theme_change {
         let name = s(&response["settings"]["theme"]);
         let icon = tauri::image::Image::from_bytes(theme_icon(name)).map_err(|e| e.to_string())?;
@@ -732,6 +743,7 @@ fn desktop() -> Result<()> {
                     .build()?;
             taskbar::install(&window)?;
             taskbar::refresh(&window)?;
+            updater::startup();
             #[cfg(feature = "ui-test")]
             ui_test::exercise(window);
             #[cfg(not(feature = "ui-test"))]
@@ -763,6 +775,9 @@ fn migrate_library() -> Result<()> {
 }
 
 fn run(genres_only: bool) -> Result<()> {
+    if !genres_only {
+        updater::pin_executable();
+    }
     fs::create_dir_all(&*DIR)?;
     let lock = fs::OpenOptions::new()
         .create(true)

@@ -8,6 +8,8 @@ const state = {
   settings: {},
   counts: {},
   bootstrap: null,
+  update: { state: 'idle', revision: -1 },
+  updateAction: null,
   library: [],
   libFilter: { status: 'ALL', q: '', sort: 'added', order: 'desc', genres: new Set(), genreMode: 'all' },
   discover: {
@@ -30,6 +32,44 @@ const english = {
   "Поиск и сезоны": "Search & Seasons",
   "Торренты": "Torrents",
   "Настройки": "Settings",
+  "Обновления": "Updates",
+  "Установленная версия": "Installed version",
+  "Последняя версия": "Latest version",
+  "Дата публикации": "Published",
+  "Что нового": "Release notes",
+  "Описание отсутствует": "No release notes",
+  "Проверять обновления при запуске": "Check for updates on startup",
+  "Загрузка и установка выполняются только по вашему запросу.": "Downloads and installation start only at your request.",
+  "Проверить обновления": "Check for updates",
+  "Скачать и установить": "Download and install",
+  "Открыть релиз на GitHub": "Open release on GitHub",
+  "Проверка обновлений…": "Checking for updates…",
+  "Обновлений нет": "Up to date",
+  "Доступна версия {0}": "Version {0} is available",
+  "Загрузка обновления": "Downloading update",
+  "Проверка файла…": "Verifying file…",
+  "Файл проверен и готов к установке.": "The update is verified and ready to install.",
+  "Перезапуск TaigaRust…": "Restarting TaigaRust…",
+  "Обновить TaigaRust до версии {0}?": "Update TaigaRust to version {0}?",
+  "Сохраните изменения. Приложение закроется и запустится снова.": "Save any changes first. The app will close and restart.",
+  "SHA-256 совпадает с данными GitHub. Подпись издателя не проверяется.": "SHA-256 matches GitHub’s digest. The publisher’s signature is not checked.",
+  "Установить и перезапустить": "Install and restart",
+  "Не удалось выполнить обновление. Попробуйте ещё раз.": "The update failed. Please try again.",
+  "Не удалось подключиться к GitHub. Проверьте соединение.": "Could not reach GitHub. Check your connection.",
+  "Время ожидания ответа от GitHub истекло. Попробуйте ещё раз.": "GitHub timed out. Please try again.",
+  "GitHub вернул ошибку. Попробуйте позже.": "GitHub returned an error. Try again later.",
+  "Достигнут лимит запросов к GitHub. Попробуйте позже.": "GitHub rate limit reached. Try again later.",
+  "Не удалось прочитать данные релиза.": "Could not read the release information.",
+  "В релизе отсутствует TaigaRust.exe.": "The release is missing TaigaRust.exe.",
+  "Ссылка на обновление не прошла проверку.": "The update link failed validation.",
+  "GitHub не предоставил SHA-256 для проверки файла. Обновите приложение вручную со страницы релиза.": "GitHub did not provide a valid SHA-256 digest. Visit the release page to update manually.",
+  "Размер файла не прошёл проверку.": "The file size failed validation.",
+  "SHA-256 файла не совпадает с данными GitHub. Установка отменена.": "The file’s SHA-256 does not match GitHub’s digest. Installation canceled.",
+  "Файл не является приложением для Windows x64.": "This file is not a Windows x64 application.",
+  "Не удалось записать файл. Проверьте права доступа и свободное место.": "Could not write the file. Check permissions and free space.",
+  "Не удалось запустить установку. Обновите приложение вручную со страницы релиза.": "Could not start installation. Visit the release page to update manually.",
+  "В этой сборке установка обновлений отключена.": "Update installation is disabled in this build.",
+  "Дождитесь завершения текущей операции.": "Wait for the current operation to finish.",
   "Сейчас смотрится": "Now playing",
   "Shikimori не подключён": "Shikimori disconnected",
   "Моя библиотека": "My Library",
@@ -564,6 +604,7 @@ function toast(message, type = 'info', ms = 4200) {
   el.innerHTML = `<span class="t-ico">${ico(iconName, 17)}</span><div class="toast-body">${esc(message)}</div>`;
   box.appendChild(el);
   setTimeout(() => { el.classList.add('leaving'); setTimeout(() => el.remove(), 250); }, ms);
+  return el;
 }
 
 /* ============================================================
@@ -702,9 +743,10 @@ async function init() {
     state.activity = b.activity || [];
     state.settings = b.settings || {};
     state.syncRunning = !!b.sync_running;
-    $('#app-version').textContent = b.version || '3.2.3';
+    $('#app-version').textContent = b.version || '3.2.4';
     applyTheme();
     applyLanguage(state.settings.title_language);
+    acceptUpdate(b.update);
     handleNowPlaying(b.now_playing);
     if (b.import_progress) state.enrich = b.import_progress;
   } catch (e) {
@@ -846,6 +888,7 @@ function connectEvents() {
       }
       revision = r.revision;
       handleNowPlaying(r.now);
+      acceptUpdate(r.update);
     } catch { /* Retry on the next poll. */ }
     setTimeout(poll, 2500);
   }
@@ -947,6 +990,7 @@ async function refreshBootstrap() {
     applyTheme();
     if (state.settings.title_language !== language) applyLanguage(state.settings.title_language);
     else syncPill();
+    acceptUpdate(b.update);
     return true;
   } catch (e) { /* ignore */ }
 }
@@ -2006,6 +2050,154 @@ async function downloadRelease(releaseId) {
 /* ============================================================
    Settings
    ============================================================ */
+const updateErrors = {
+  network: 'Не удалось подключиться к GitHub. Проверьте соединение.',
+  timeout: 'Время ожидания ответа от GitHub истекло. Попробуйте ещё раз.',
+  http: 'GitHub вернул ошибку. Попробуйте позже.',
+  rate_limit: 'Достигнут лимит запросов к GitHub. Попробуйте позже.',
+  invalid_release: 'Не удалось прочитать данные релиза.',
+  missing_asset: 'В релизе отсутствует TaigaRust.exe.',
+  invalid_url: 'Ссылка на обновление не прошла проверку.',
+  no_digest: 'GitHub не предоставил SHA-256 для проверки файла. Обновите приложение вручную со страницы релиза.',
+  size: 'Размер файла не прошёл проверку.',
+  digest: 'SHA-256 файла не совпадает с данными GitHub. Установка отменена.',
+  invalid_exe: 'Файл не является приложением для Windows x64.',
+  permission: 'Не удалось записать файл. Проверьте права доступа и свободное место.',
+  install: 'Не удалось запустить установку. Обновите приложение вручную со страницы релиза.',
+  disabled: 'В этой сборке установка обновлений отключена.',
+  busy: 'Дождитесь завершения текущей операции.',
+};
+
+function updateError(code) {
+  return t(updateErrors[code] || 'Не удалось выполнить обновление. Попробуйте ещё раз.');
+}
+
+function notifyUpdate(message) {
+  $('#update-open')?.closest('.toast').remove();
+  const notice = toast(message, 'info', 12000);
+  const button = document.createElement('button');
+  button.id = 'update-open';
+  button.className = 'btn btn-sm';
+  button.textContent = t('Обновления');
+  button.onclick = async () => {
+    notice.remove();
+    if (state.page !== 'settings') await go('settings');
+    if (state.page !== 'settings') return;
+    const card = $('#updates');
+    card?.scrollIntoView({ block: 'center' });
+    card?.focus({ preventScroll: true });
+  };
+  notice.append(button);
+}
+
+let notifiedVersion;
+function acceptUpdate(snapshot) {
+  // Polls and explicit IPC responses can arrive out of order.
+  if (!snapshot || snapshot.revision <= state.update.revision) return;
+  state.update = snapshot;
+  renderUpdate();
+  if (snapshot.state === 'available' && notifiedVersion !== snapshot.latest_version) {
+    notifiedVersion = snapshot.latest_version;
+    notifyUpdate(t('Доступна версия {0}', snapshot.latest_version));
+  } else if (snapshot.state !== 'available') {
+    $('#update-open')?.closest('.toast').remove();
+  }
+}
+
+function renderUpdate() {
+  const status = $('#update-status');
+  if (!status) return;
+  const u = state.update;
+  const phase = state.updateAction || u.state;
+  const ready = phase === 'ready';
+  const available = phase === 'available';
+  const busy = ['checking', 'downloading', 'installing'].includes(phase);
+  const error = busy ? '' : u.error || (available && !u.can_install ? 'disabled' : '');
+  const pct = u.total ? Math.min(100, Math.floor(100 * u.downloaded / u.total)) : 0;
+  const labels = {
+    checking: t('Проверка обновлений…'),
+    up_to_date: t('Обновлений нет'),
+    available: t('Доступна версия {0}', u.latest_version),
+    downloading: pct === 100 ? t('Проверка файла…') : `${t('Загрузка обновления')} · ${pct}%`,
+    ready: t('Файл проверен и готов к установке.'),
+    installing: t('Перезапуск TaigaRust…'),
+  };
+  $('#update-current').textContent = u.current_version || state.bootstrap?.version || '—';
+  $('#update-latest').textContent = u.latest_version || '—';
+  const published = Date.parse(u.published_at);
+  $('#update-date').textContent = Number.isFinite(published)
+    ? new Date(published).toLocaleDateString(language, { dateStyle: 'medium' }) : '—';
+  $('#update-changes').classList.toggle('hidden', !u.latest_version);
+  const notes = $('#update-notes');
+  const content = u.body || t('Описание отсутствует');
+  if (notes.textContent !== content) notes.textContent = content;
+
+  status.dataset.state = phase;
+  status.classList.toggle('hidden', phase === 'idle');
+  status.classList.toggle('warn', !!error || phase === 'error');
+  status.classList.toggle('ok', ready || phase === 'up_to_date');
+  status.textContent = [labels[phase], error || phase === 'error' ? updateError(error) : ''].filter(Boolean).join('\n');
+  const progress = $('#update-progress');
+  progress.classList.toggle('hidden', phase !== 'downloading');
+  progress.setAttribute('aria-valuenow', pct);
+  progress.firstElementChild.style.width = `${pct}%`;
+  $('#update-check').disabled = busy;
+  $('#update-check').setAttribute('aria-busy', phase === 'checking');
+  const download = $('#update-download');
+  download.disabled = !(available || ready) || !u.can_install || !!error;
+  download.classList.toggle('btn-primary', !download.disabled);
+  $('span', download).textContent = ready ? t('Установить и перезапустить') : t('Скачать и установить');
+}
+
+function openUpdatePage() {
+  const url = state.update.html_url;
+  openExternal(/^https:\/\/github\.com\/Hanb0r\/TaigaRust\/releases\/tag\/v?\d+(?:\.\d+)*$/.test(url)
+    ? url : 'https://github.com/Hanb0r/TaigaRust/releases/latest');
+}
+
+async function requestUpdate(action, version) {
+  if (state.updateAction || ['checking', 'downloading', 'installing'].includes(state.update.state)) return;
+  if (action === 'download' && state.update.state === 'ready') return confirmUpdate();
+  state.updateAction = { check: 'checking', download: 'downloading', install: 'installing' }[action];
+  renderUpdate();
+  try {
+    const body = action === 'install' ? { confirmed: true, version } : {};
+    const snapshot = await api('/api/update/' + action, 'POST', body);
+    acceptUpdate(snapshot);
+  } catch (e) {
+    toast(updateError(e.message), 'error', 7000);
+    return;
+  } finally {
+    state.updateAction = null;
+    renderUpdate();
+  }
+  if (action === 'download' && state.update.state === 'ready') {
+    if (state.page === 'settings' && $('#modal-root').classList.contains('hidden')) confirmUpdate();
+    else notifyUpdate(t('Файл проверен и готов к установке.'));
+  }
+}
+
+function confirmUpdate() {
+  const { latest_version: version, can_install, revision } = state.update;
+  if (!can_install || state.update.state !== 'ready') return;
+  openModal(`
+    <div class="modal-head">
+      <h2>${esc(t('Обновить TaigaRust до версии {0}?', version))}</h2>
+      <button class="modal-close" aria-label="${t('Закрыть')}" onclick="closeModal()">${ico('x', 20)}</button>
+    </div>
+    <p>${t('Сохраните изменения. Приложение закроется и запустится снова.')}</p>
+    <div class="note">${t('SHA-256 совпадает с данными GitHub. Подпись издателя не проверяется.')}</div>
+    <div class="modal-foot">
+      <button id="update-cancel" class="btn btn-ghost" onclick="closeModal()">${t('Отмена')}</button>
+      <button id="update-confirm" class="btn btn-primary">${t('Установить и перезапустить')}</button>
+    </div>`, true);
+  $('#update-cancel').focus();
+  $('#update-confirm').onclick = () => {
+    closeModal();
+    if (state.update.revision === revision) requestUpdate('install', version);
+  };
+}
+
 function renderEnrichProgress(p) {
   if (!p || !p.total) return '';
   const done = p.done || 0; const pct = Math.round(done / p.total * 100);
@@ -2229,6 +2421,27 @@ function renderSettings() {
       <div class="note">${t('Экспорт сохраняется на рабочем столе или в папке данных. Библиотека и настройки хранятся в library.json.')}</div>
     </div>
 
+    <div class="set-card settings-card" id="updates" tabindex="-1" aria-labelledby="updates-title">
+      <h3 id="updates-title"><span class="ico">${ico('download', 16)}</span> ${t('Обновления')}</h3>
+      <div class="set-col">
+        <div class="kv"><span>${t('Установленная версия')}</span><b id="update-current"></b></div>
+        <div class="kv"><span>${t('Последняя версия')}</span><b id="update-latest"></b></div>
+        <div class="kv"><span>${t('Дата публикации')}</span><span id="update-date"></span></div>
+      </div>
+      ${toggleRow('auto_check_updates', t('Проверять обновления при запуске'), t('Загрузка и установка выполняются только по вашему запросу.'), s.auto_check_updates !== false)}
+      <div id="update-status" class="note hidden" role="status"></div>
+      <div id="update-progress" class="progress hidden" role="progressbar" aria-label="${t('Загрузка обновления')}"><i></i></div>
+      <div id="update-changes" class="set-col hidden">
+        <div class="section-title">${t('Что нового')}</div>
+        <div id="update-notes" class="detail-desc" tabindex="0"></div>
+      </div>
+      <div class="btn-row">
+        <button id="update-check" class="btn" onclick="requestUpdate('check')">${ico('refresh', 15)} ${t('Проверить обновления')}</button>
+        <button id="update-download" class="btn" disabled onclick="requestUpdate('download')">${ico('download', 15)} <span></span></button>
+        <button id="update-github" class="btn btn-ghost btn-sm" onclick="openUpdatePage()">${ico('external', 14)} ${t('Открыть релиз на GitHub')}</button>
+      </div>
+    </div>
+
     <div class="set-card settings-card wide">
       <h3><span class="ico">${ico('shield', 16)}</span> ${t('О программе')}</h3><div class="set-desc">TaigaRust ${esc(b.version)} • Tauri 2 • WebView2 • Shikimori</div><div class="section-title">${t('Журнал событий')}</div>
       <div class="fix-list" style="max-height:180px;overflow-y:auto">
@@ -2242,6 +2455,7 @@ function renderSettings() {
   renderWatchFolderActions();
   iconify(root);
   renderGenreJob();
+  renderUpdate();
 }
 
 function toggleRow(key, title, subtitle, checked) {
@@ -2257,13 +2471,14 @@ async function saveSettingFromEl(el, key, type, apply = false) {
   else if (type === 'number') value = Number(el.value || 0);
   else value = el.value;
   const glass = key === 'frosted_glass';
+  const lockControl = glass || key === 'title_language' || key === 'auto_check_updates';
   const previous = state.settings.frosted_glass !== false;
   if (glass) {
     state.settings.frosted_glass = value;
     applyTheme();
   }
   try {
-    if (glass || key === 'title_language') el.disabled = true;
+    if (lockControl) el.disabled = true;
     const res = await api('/api/settings', 'PUT', { [key]: value });
     state.settings[key] = res.settings?.[key] ?? value;
     if (glass) {
@@ -2283,9 +2498,10 @@ async function saveSettingFromEl(el, key, type, apply = false) {
       applyGlassOpacity(el.valueAsNumber);
     }
     if (key === 'title_language') el.value = language;
+    if (key === 'auto_check_updates') el.checked = state.settings.auto_check_updates !== false;
     toast(e.message, 'error');
   } finally {
-    if (glass || key === 'title_language') el.disabled = false;
+    if (lockControl) el.disabled = false;
   }
 }
 
