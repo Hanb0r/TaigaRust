@@ -308,7 +308,7 @@ Shared elements: sidebar, sync-pill, now-playing banner, modal-root, toasts. Inl
 
 ### `TaigaRust/web/styles.css`
 
-Dependency-free CSS with seven theme palettes and styles for sidebar, toolbar, tabs, genre picker, cards, now-playing banner, torrent table, settings cards, modals, and toasts. Narrow layouts retain 1120px and 900px breakpoints. Settings uses 2/3/6 columns at 1500/1750/3200 CSS px. From 1600px pages and the banner fill the workspace, poster grids use 184px minimums, release titles share space 2:1 with anime names, and dialogs center within the scrollable overlay. At 2200px poster and feed minimums increase to 200px and 380px. Reduced motion disables nonessential animation.
+Dependency-free CSS with seven theme palettes and styles for sidebar, toolbar, tabs, genre picker, cards, now-playing banner, torrent table, settings cards, modals, and toasts. Narrow layouts retain 1120px and 900px breakpoints. Settings cards flow down one column by default and switch to 2, 3 and 4 columns at 960, 1500 and 2200 CSS px. Cards stay intact with 16px gaps. From 1600px pages and the banner fill the workspace, poster grids use 184px minimums, release titles share space 2:1 with anime names, and dialogs center within the scrollable overlay. At 2200px poster and feed minimums increase to 200px and 380px. Reduced motion disables nonessential animation.
 
 ## 7. Torrent Search
 
@@ -610,6 +610,8 @@ Code/test-confirmed observations only. External outages alone do not count as ap
 - Windows x64. The release script supports a system toolchain or an optional adjacent GNU toolchain.
 
 ### Feature Status
+
+- Settings layout passed 154 headless Edge checks with sample cards at 11 widths across seven themes with glass on and off. The locked release build passed and the copied TaigaRust.exe matched by SHA-256.
 
 - Frosted backdrop fix (2026-12-24) uses a transparent WebView2 background, full-client DWM margins and a light viewport tint. Edge verified normal and ultrawide CSS sizing and opaque fallback. DWM reported Acrylic (3) before, during and after maximize. `cargo check --locked`, `cargo test --locked` and `.\build.ps1` passed (31 passed, one live test ignored in each suite). EXE hashes matched. The nonfatal `.drectve` warning remains.
 
