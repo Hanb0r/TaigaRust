@@ -545,7 +545,12 @@ function debounce(fn, ms) {
 async function api(path, method = 'GET', body) {
   const raw = body === undefined ? '' : typeof body === 'string' ? body : JSON.stringify(body);
   try {
-    return await window.__TAURI__.core.invoke('request', { path, method, raw });
+    const result = await window.__TAURI__.core.invoke('request', { path, method, raw });
+    // Local writes can precede the next revision poll by up to 2.5 seconds.
+    if (method !== 'GET' && /^\/api\/(library|import|settings|sync|feeds|releases|rutracker|detector\/resolve)\b/.test(path)) {
+      dataVersion++;
+    }
+    return result;
   } catch (error) {
     throw new Error(localMessage(String(error)));
   }
@@ -564,7 +569,123 @@ function toast(message, type = 'info', ms = 4200) {
 /* ============================================================
    Startup
    ============================================================ */
+function setupResizeMotion() {
+  const main = $('.main');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const visible = new Set();
+  const grids = { library: $('#lib-grid'), discover: $('#disc-grid'), settings: $('#settings-root') };
+  const playing = new Map();
+  let positions = new Map(), columns = 0, visit = navigation, frame = 0;
+
+  function measure(grid) {
+    const next = new Map();
+    const height = window.innerHeight, scroll = main.scrollTop;
+    let budget = 40;
+    for (const card of visible) {
+      if (card.parentElement !== grid) continue;
+      if (!budget--) break;
+      const rect = card.getBoundingClientRect();
+      if (rect.bottom <= 0 || rect.top >= height || !rect.width) continue;
+
+      // Keep layout coordinates separate from any in-flight FLIP translation.
+      let x = 0, y = 0;
+      if (playing.has(card)) {
+        const transform = getComputedStyle(card).transform;
+        if (transform !== 'none') {
+          const matrix = new DOMMatrixReadOnly(transform);
+          x = matrix.m41;
+          y = matrix.m42;
+        }
+      }
+      next.set(card, { left: rect.left - x, top: rect.top + scroll - y, x, y });
+    }
+    return next;
+  }
+
+  function cancel() {
+    for (const animation of playing.values()) animation.cancel();
+    playing.clear();
+  }
+
+  function refresh() {
+    if (!frame) frame = requestAnimationFrame(layout);
+  }
+
+  function layout() {
+    frame = 0;
+    const grid = grids[state.page];
+    const previous = visit === navigation ? columns : 0;
+    visit = navigation;
+    if (!grid || reduced.matches || !grid.clientWidth) {
+      cancel();
+      columns = 0;
+      positions.clear();
+      return;
+    }
+
+    // WebView2 resolves auto-fill to one pixel length per track.
+    const style = getComputedStyle(grid);
+    columns = grid === grids.settings ? Number(style.columnCount)
+      : style.gridTemplateColumns.split(' ').length;
+    if (!previous) cancel();
+    const first = positions;
+    positions = measure(grid);
+    if (!previous || previous === columns) return;
+
+    // Retarget a second snap from the current visual offset, before paint.
+    cancel();
+    for (const [card, last] of positions) {
+      const from = first.get(card);
+      if (!from) continue;
+      const dx = from.left + last.x - last.left;
+      const dy = from.top + last.y - last.top;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+      const animation = card.animate([
+        { transform: `translate(${dx}px, ${dy}px)` },
+        { transform: 'translate(0, 0)' }
+      ], { duration: 190, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+      playing.set(card, animation);
+      animation.onfinish = () => {
+        if (playing.get(card) !== animation) return;
+        playing.delete(card);
+        if (!playing.size) refresh();
+      };
+    }
+  }
+
+  // Register newly rendered nodes once. Resize and scroll only use intersections.
+  const observer = new IntersectionObserver(entries => {
+    for (const { target, isIntersecting, boundingClientRect: rect } of entries) {
+      if (isIntersecting && rect.bottom > 0 && rect.top < window.innerHeight) visible.add(target);
+      else visible.delete(target);
+    }
+    refresh();
+  }, { threshold: [0, 0.00001] });
+  const mounts = new MutationObserver(records => {
+    for (const { addedNodes, removedNodes } of records) {
+      for (const node of removedNodes) {
+        if (node.nodeType !== 1) continue;
+        observer.unobserve(node);
+        visible.delete(node);
+      }
+      for (const node of addedNodes) {
+        if (node.matches?.('.card, .settings-card')) observer.observe(node);
+      }
+    }
+  });
+
+  const resize = new ResizeObserver(refresh);
+  window.addEventListener('resize', refresh);
+  resize.observe(main, { box: 'border-box' });
+  for (const grid of Object.values(grids)) {
+    mounts.observe(grid, { childList: true });
+    resize.observe(grid);
+  }
+  reduced.addEventListener('change', () => { cancel(); columns = 0; refresh(); });
+}
+
 async function init() {
+  setupResizeMotion();
   iconify();
   const libraryPicker = $('#lib-genre');
   const discoverPicker = $('#disc-genre');
@@ -581,7 +702,7 @@ async function init() {
     state.activity = b.activity || [];
     state.settings = b.settings || {};
     state.syncRunning = !!b.sync_running;
-    $('#app-version').textContent = b.version || '3.2.2';
+    $('#app-version').textContent = b.version || '3.2.3';
     applyTheme();
     applyLanguage(state.settings.title_language);
     handleNowPlaying(b.now_playing);
@@ -641,7 +762,9 @@ function applyGlassOpacity(percent) {
 
 function applyTheme() {
   const theme = currentTheme();
-  document.body.className = `theme-${theme}`;
+  const classes = document.body.classList;
+  for (const name of [...classes]) if (name.startsWith("theme-")) classes.remove(name);
+  classes.add(`theme-${theme}`);
   const frosted = state.settings.frosted_glass !== false;
   document.body.classList.toggle('frosted', frosted);
   const slider = $('#glass-opacity');
@@ -717,6 +840,7 @@ function connectEvents() {
         renderGenreJob();
       }
       if (revision !== undefined && revision !== r.revision) {
+        dataVersion++;
         refreshLibraryDebounced();
         if (state.page === 'torrents') { loadFeeds(); refreshReleasesDebounced(); }
       }
@@ -728,8 +852,8 @@ function connectEvents() {
   poll();
 }
 
-const refreshReleasesDebounced = debounce(() => { if (state.page === 'torrents') loadReleases(); }, 900);
-const refreshLibraryDebounced = debounce(() => { if (state.page === 'library') loadLibrary(); refreshCounts(); }, 350);
+const refreshReleasesDebounced = debounce(() => { if (state.page === 'torrents') loadReleases(true); }, 900);
+const refreshLibraryDebounced = debounce(() => { if (state.page === 'library') loadLibrary(true); refreshCounts(); }, 350);
 
 function handleEvent(event, data) {
   switch (event) {
@@ -788,16 +912,31 @@ async function refreshCounts() {
 /* ============================================================
    Navigation
    ============================================================ */
+// Each key describes the DOM already mounted or its latest in-flight request.
+let dataVersion = 0, navigation = 0;
+let libraryKey, feedsVersion, releasesKey, settingsKey, seasonRequest;
+const settingsStamp = () => [dataVersion, language, state.syncRunning].join(':');
+
 async function go(page) {
+  const visit = ++navigation;
   state.page = page;
-  $$('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.page === page));
-  $$('.page').forEach((p) => p.classList.add('hidden'));
-  const section = $(`#page-${page}`);
-  if (section) section.classList.remove('hidden');
-  if (page === 'library') await loadLibrary();
-  else if (page === 'discover' && state.discover.tab === 'season' && !state.discover.loadedOnce) await loadSeason(1);
-  else if (page === 'torrents') { await Promise.all([loadFeeds(), loadReleases()]); }
-  else if (page === 'settings') { await refreshBootstrap(); renderSettings(); }
+  $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.page === page));
+  $$('.page').forEach(p => p.classList.toggle('hidden', p.id !== 'page-' + page));
+
+  // Let the WebView paint the mounted page before starting any refresh.
+  await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+  if (visit !== navigation) return;
+  const d = state.discover;
+  if (page === 'library') await loadLibrary(true);
+  else if (page === 'discover' && d.tab === 'season' && !d.loadedOnce && seasonRequest !== d.reqId) await loadSeason(1);
+  else if (page === 'torrents') await Promise.all([loadFeeds(true), loadReleases(true)]);
+  else if (page === 'settings' && settingsKey !== settingsStamp()) {
+    const stamp = settingsStamp();
+    const refreshed = await refreshBootstrap();
+    if (visit !== navigation) return;
+    renderSettings();
+    settingsKey = refreshed ? stamp : undefined;
+  }
 }
 
 async function refreshBootstrap() {
@@ -808,6 +947,7 @@ async function refreshBootstrap() {
     applyTheme();
     if (state.settings.title_language !== language) applyLanguage(state.settings.title_language);
     else syncPill();
+    return true;
   } catch (e) { /* ignore */ }
 }
 
@@ -1146,11 +1286,14 @@ function appendGenres(qs, f) {
 }
 
 let libraryRequest = 0;
-async function loadLibrary() {
-  const requestId = ++libraryRequest;
+async function loadLibrary(reuse = false) {
   const f = state.libFilter;
   const qs = new URLSearchParams({ status: f.status, q: f.q, sort: f.sort, order: f.order });
   appendGenres(qs, f);
+  const key = [dataVersion, language, qs].join(':');
+  if (reuse === true && libraryKey === key) return;
+  libraryKey = key;
+  const requestId = ++libraryRequest;
   try {
     const res = await api('/api/library?' + qs.toString());
     if (requestId !== libraryRequest) return;
@@ -1165,6 +1308,7 @@ async function loadLibrary() {
     renderLibrary();
   } catch (e) {
     if (requestId !== libraryRequest) return;
+    libraryKey = undefined;
     $('#lib-grid').innerHTML = `<div class="empty"><div class="big-ico">${ico('alert', 52)}</div><h3>${t('Не удалось загрузить библиотеку')}</h3><p>${esc(e.message)}</p></div>`;
   }
 }
@@ -1205,7 +1349,7 @@ function libraryCard(a) {
   const pct = total > 0 ? Math.min(100, Math.round(progress / total * 100)) : (progress > 0 ? 8 : 0);
   const score = scoreText(a.score);
   const metaRight = [a.format, a.season_year].filter(Boolean).join(' • ') || t(STATUS_LABEL[a.list_status]) || '';
-  return `<div class="anime-card" onclick="openAnime(${a.id})" title="${esc(title)}">
+  return `<div class="anime-card card" onclick="openAnime(${a.id})" title="${esc(title)}">
     <div class="card-cover-wrap">
       ${coverImg(a.cover, title, 'card-cover')}
       <div class="cover-shade"></div>
@@ -1465,6 +1609,7 @@ async function loadSeason(page = 1) {
   }
   d.error = null;
   const reqId = ++d.reqId;
+  seasonRequest = reqId;
   if (page === 1) { $('#disc-genre-count').textContent = ''; $('#disc-grid').innerHTML = discoverSkeleton(); $('#disc-more').innerHTML = ''; }
   const qs = new URLSearchParams({ season: d.season, year: d.year, page });
   appendGenres(qs, d);
@@ -1478,6 +1623,8 @@ async function loadSeason(page = 1) {
     if (reqId !== d.reqId) return;
     d.error = e;
     renderDiscoverError(e);
+  } finally {
+    if (seasonRequest === reqId) seasonRequest = undefined;
   }
 }
 
@@ -1543,7 +1690,7 @@ function discoverCard(a) {
   const fab = a.in_library
     ? `<button class="add-fab in" title="${t('Уже в библиотеке')}" onclick="event.stopPropagation();openAnime(${a.local_id})">${ico('check', 18)}</button>`
     : `<button class="add-fab" title="${t('Добавить в библиотеку')}" onclick="event.stopPropagation();addFromService(${a.service_id})">${ico('plus', 18)}</button>`;
-  return `<div class="anime-card" onclick="openDiscoverDetails(${a.service_id})" title="${esc(title)}">
+  return `<div class="anime-card card" onclick="openDiscoverDetails(${a.service_id})" title="${esc(title)}">
     <div class="card-cover-wrap">
       ${coverImg(a.cover, title, 'card-cover')}
       <div class="cover-shade"></div>
@@ -1629,12 +1776,21 @@ async function addFromDetails(serviceId) {
 /* ============================================================
    Torrents
    ============================================================ */
-async function loadFeeds() {
+let feedsRequest = 0;
+async function loadFeeds(reuse = false) {
+  if (reuse === true && feedsVersion === dataVersion) return;
+  feedsVersion = dataVersion;
+  const requestId = ++feedsRequest;
   try {
     const res = await api('/api/feeds');
+    if (requestId !== feedsRequest) return;
     state.torrents.feeds = res.items || [];
     renderFeeds();
-  } catch (e) { $('#feeds-list').innerHTML = `<div class="feed-error">${esc(e.message)}</div>`; }
+  } catch (e) {
+    if (requestId !== feedsRequest) return;
+    feedsVersion = undefined;
+    $('#feeds-list').innerHTML = `<div class="feed-error">${esc(e.message)}</div>`;
+  }
 }
 
 function torrentNotice(summary, warnings = []) {
@@ -1775,22 +1931,27 @@ async function deleteFeed(feedId) {
 }
 
 let releasesRequest = 0;
-async function loadReleases() {
-  const requestId = ++releasesRequest;
+async function loadReleases(reuse = false) {
   const t = state.torrents;
   $('#rel-clear-feed').classList.toggle('hidden', t.feedId === null);
+  const query = new URLSearchParams({
+    only_matched: String(t.onlyMatched),
+    russian_audio: String($('#rel-russian-audio').checked),
+  });
+  if (t.feedId !== null) query.set('feed_id', t.feedId);
+  const key = [dataVersion, query].join(':');
+  if (reuse === true && releasesKey === key) return;
+  releasesKey = key;
+  const requestId = ++releasesRequest;
   try {
-    const query = new URLSearchParams({
-      only_matched: String(t.onlyMatched),
-      russian_audio: String($('#rel-russian-audio').checked),
-    });
-    if (t.feedId !== null) query.set('feed_id', t.feedId);
     const res = await api('/api/releases?' + query);
     if (requestId !== releasesRequest) return;
     t.releases = res.items || [];
     renderReleases();
   } catch (e) {
-    if (requestId === releasesRequest) $('#releases-table').innerHTML = `<div class="rel-empty">${esc(e.message)}</div>`;
+    if (requestId !== releasesRequest) return;
+    releasesKey = undefined;
+    $('#releases-table').innerHTML = `<div class="rel-empty">${esc(e.message)}</div>`;
   }
 }
 
@@ -1947,7 +2108,7 @@ function renderSettings() {
     </div>
   `;
   const html = `
-    <div class="set-card">
+    <div class="set-card settings-card">
       <h3><span class="ico">${ico('users', 16)}</span> ${t('Аккаунт Shikimori')}</h3>
       <div class="set-desc">${t('Полная синхронизация списка: прогресс, статусы, оценки и заметки')}</div>
       <div id="sync-root">${accountHtml}</div>
@@ -1955,7 +2116,7 @@ function renderSettings() {
       <div class="note">${t('Полная синхронизация выполняется вручную. Удаление действует только на этом компьютере.')}</div>
     </div>
 
-    <div class="set-card">
+    <div class="set-card settings-card">
       <h3><span class="ico">${ico('monitor', 16)}</span> ${t('Интерфейс')}</h3>
       ${themePicker()}
       ${toggleRow('frosted_glass', t('Матовое стекло'), t('Полупрозрачные панели и размытие фона окна, если поддерживается'), s.frosted_glass !== false)}
@@ -1982,7 +2143,7 @@ function renderSettings() {
       </div>
     </div>
 
-    <div class="set-card">
+    <div class="set-card settings-card">
       <h3><span class="ico">${ico('eye', 16)}</span> ${t('Детектор просмотра')}</h3>
       <div class="set-desc">${t('Автоматически определяет, что вы смотрите, и обновляет прогресс')}</div>
       ${toggleRow('detect_enabled', t('Включить детектор'), t('Опрос медиаплееров и браузеров в фоне'), s.detect_enabled)}
@@ -2011,7 +2172,7 @@ function renderSettings() {
       </div>
     </div>
 
-    <div class="set-card">
+    <div class="set-card settings-card">
       <h3><span class="ico">${ico('rss', 16)}</span> ${t('Торренты')}</h3>
       <div class="set-desc">${t('Куда сохранять .torrent и как часто обновлять ленты')}</div>
       <div class="field"><label>${t('Папка для .torrent')}</label>
@@ -2045,7 +2206,7 @@ function renderSettings() {
       </div>
     </div>
 
-    <div class="set-card">
+    <div class="set-card settings-card">
       <h3><span class="ico">${ico('database', 16)}</span> ${t('Данные и резервные копии')}</h3>
       <div class="set-desc">${t('Экспорт в формате MyAnimeList XML и JSON, импорт списков')}</div>
       <div class="btn-row">
@@ -2068,7 +2229,7 @@ function renderSettings() {
       <div class="note">${t('Экспорт сохраняется на рабочем столе или в папке данных. Библиотека и настройки хранятся в library.json.')}</div>
     </div>
 
-    <div class="set-card wide">
+    <div class="set-card settings-card wide">
       <h3><span class="ico">${ico('shield', 16)}</span> ${t('О программе')}</h3><div class="set-desc">TaigaRust ${esc(b.version)} • Tauri 2 • WebView2 • Shikimori</div><div class="section-title">${t('Журнал событий')}</div>
       <div class="fix-list" style="max-height:180px;overflow-y:auto">
         ${(state.activity || []).slice(0, 12).map((a) => `<div class="kv"><span class="mono">${esc(fmtDate(a.ts))}</span><span style="text-align:right">${esc(localMessage(a.message))}</span></div>`).join('') || `<span class="muted small">${t('Событий пока нет')}</span>`}

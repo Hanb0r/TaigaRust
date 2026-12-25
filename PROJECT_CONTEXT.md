@@ -1,6 +1,6 @@
 # TaigaRust Project Context
 
-TaigaRust 3.2.2 for Windows x64. See the root README for setup in English and `TaigaRust/README.md` for the Russian guide.
+TaigaRust 3.2.3 for Windows x64. See the root README for setup in English and `TaigaRust/README.md` for the Russian guide.
 
 ## 1. Purpose
 
@@ -32,7 +32,7 @@ Typical workflows:
 
 ### Languages and Versions
 
-- Backend: Rust `edition = "2024"`, package `taigarust` `3.2.2` in `TaigaRust/Cargo.toml`.
+- Backend: Rust `edition = "2024"`, package `taigarust` `3.2.3` in `TaigaRust/Cargo.toml`.
 - Frontend: plain HTML/CSS/JavaScript, no npm project or framework.
 
 ### Rust Dependencies in `TaigaRust/Cargo.toml`
@@ -60,7 +60,7 @@ Dev/build dependencies:
 
 ### Tauri and WebView
 
-`TaigaRust/tauri.conf.json`: Tauri 2, `frontendDist: "web"`, `withGlobalTauri: true`, product `TaigaRust`, ID `app.taigarust.desktop`, version `3.2.2`, bundling disabled (`active: false`). `main.rs` creates the main window programmatically. No windows are declared in config.
+`TaigaRust/tauri.conf.json`: Tauri 2, `frontendDist: "web"`, `withGlobalTauri: true`, product `TaigaRust`, ID `app.taigarust.desktop`, version `3.2.3`, bundling disabled (`active: false`). `main.rs` creates the main window programmatically. No windows are declared in config.
 
 Wry requires Microsoft Edge WebView2 Runtime. Profile: `%APPDATA%\TaigaRust\webview2`. JavaScript uses Tauri IPC without a local HTTP listener. Distribute only `TaigaRust.exe`. The loader is statically linked, so no adjacent `WebView2Loader.dll` is needed.
 
@@ -128,7 +128,7 @@ Normal startup errors use Windows `MessageBoxW`. `--enrich-genres` prints errors
 
 ### Backend
 
-One Rust process: `DB` is a global `Mutex<V>`, `REV` is the revision, `NOW` tracks the detected window, and `GENRE_JOB` tracks genre enrichment. Shared `HTTP: LazyLock<ureq::Agent>` uses `TaigaRust/3.2.2`, a 22-second timeout, and `native-tls`.
+One Rust process: `DB` is a global `Mutex<V>`, `REV` is the revision, `NOW` tracks the detected window, and `GENRE_JOB` tracks genre enrichment. Shared `HTTP: LazyLock<ureq::Agent>` uses `TaigaRust/3.2.3`, a 22-second timeout, and `native-tls`.
 
 ### Frontend
 
@@ -606,10 +606,14 @@ Code/test-confirmed observations only. External outages alone do not count as ap
 ### Date and Version
 
 - Context created 2026-12-23.
-- Version `3.2.2` in `TaigaRust/Cargo.toml`, `tauri.conf.json`, and the UI default.
+- Version `3.2.3` in `TaigaRust/Cargo.toml`, `tauri.conf.json`, and the UI default.
 - Windows x64. The release script supports a system toolchain or an optional adjacent GNU toolchain.
 
 ### Feature Status
+
+- Sidebar navigation shows mounted pages immediately and defers refresh until after paint. Revision and filter keys reuse unchanged views. JS syntax, 40 simulated tab switches, locked tests (31 passed, one ignored), WebView2 (674 records, seven themes) and the locked release build passed. Copied EXE SHA-256 matched. Frame times unmeasured.
+
+- Library, Discover and Settings animate column changes live during resize (190 ms FLIP, one check per frame, up to 40 visible cards). Glass and poster content-visibility stay active. Tab switches and reduced motion skip FLIP. JS syntax, simulated Edge resize (673 cards), locked tests (31 passed, one ignored), WebView2 (674 records, seven themes) and locked release build passed. Copied TaigaRust.exe matched SHA-256. Native drag FPS unmeasured.
 
 - Settings layout passed 154 headless Edge checks with sample cards at 11 widths across seven themes with glass on and off. The locked release build passed and the copied TaigaRust.exe matched by SHA-256.
 

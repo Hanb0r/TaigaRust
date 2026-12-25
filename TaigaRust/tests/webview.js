@@ -9,7 +9,7 @@
   };
   await until('bootstrap', () => state.bootstrap && state.page === 'library');
   const status = await api('/api/status');
-  if (status.version !== '3.2.2' || status.version !== state.bootstrap.version ||
+  if (status.version !== '3.2.3' || status.version !== state.bootstrap.version ||
       document.querySelector('#app-version').textContent !== status.version) {
     throw Error('Version mismatch between status, bootstrap and sidebar');
   }

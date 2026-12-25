@@ -3035,7 +3035,7 @@ dependencies = [
 
 [[package]]
 name = "taigarust"
-version = "3.2.2"
+version = "3.2.3"
 dependencies = [
  "anyhow",
  "native-tls",

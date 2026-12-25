@@ -189,8 +189,6 @@ body.theme-light .brand-logo stop:first-child { stop-color: var(--accent-text); 
 .version { font-size: 11px; color: var(--muted); text-align: center; opacity: .7; }
 
 .main { flex: 1 1 auto; min-width: 0; overflow-y: auto; padding: 26px 32px 48px; }
-.page { animation: fadeUp .22s ease; }
-@keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 20px; }
 .page-head h1 { font-size: 27px; letter-spacing: -.6px; }
 .page-head p { margin-top: 4px; font-size: 13.5px; }
@@ -345,12 +343,17 @@ textarea.input { width: 100%; resize: vertical; min-height: 70px; }
 
 /* ---------------- Cards grid ---------------- */
 .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 18px; }
+:is(#page-library, #page-discover) :is(.anime-card, .card) {
+  content-visibility: auto;
+  contain-intrinsic-size: 200px 340px;
+}
+/* Reserve transform for FLIP. Hover uses the independent translate property. */
 .anime-card {
   position: relative; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--border);
-  overflow: hidden; cursor: pointer; transition: transform .18s ease, box-shadow .18s ease, border-color .18s;
+  overflow: hidden; cursor: pointer; transition: translate .18s ease, box-shadow .18s ease, border-color .18s;
   display: flex; flex-direction: column;
 }
-.anime-card:hover { transform: translateY(-4px); box-shadow: var(--shadow); border-color: rgba(var(--tone-a), .45); }
+.anime-card:hover { translate: 0 -4px; box-shadow: var(--shadow); border-color: rgba(var(--tone-a), .45); }
 .card-cover-wrap { position: relative; aspect-ratio: 2 / 3; background: var(--panel-3); overflow: hidden; }
 .card-cover { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .35s ease; }
 .anime-card:hover .card-cover { transform: scale(1.045); }
@@ -362,11 +365,11 @@ textarea.input { width: 100%; resize: vertical; min-height: 70px; }
 .cover-shade { position: absolute; inset: 0; background: linear-gradient(180deg, transparent 55%, rgba(6, 8, 14, .78)); pointer-events: none; }
 .card-score {
   position: absolute; top: 8px; left: 8px; padding: 3px 8px; border-radius: 8px; font-size: 12px; font-weight: 700;
-  background: rgba(10, 12, 18, .72); color: #fde68a; backdrop-filter: blur(6px);
+  background: rgba(10, 12, 18, .72); color: #fde68a;
 }
 .card-status {
   position: absolute; top: 8px; right: 8px; padding: 3px 8px; border-radius: 8px; font-size: 11px; font-weight: 700;
-  backdrop-filter: blur(6px); background: rgba(10, 12, 18, .72);
+  background: rgba(10, 12, 18, .72);
 }
 .card-status.watching { color: #6ee7b7; } .card-status.completed { color: #93c5fd; }
 .card-status.on_hold { color: #fcd34d; } .card-status.dropped { color: #fca5a5; } .card-status.planned { color: var(--accent-text); }
@@ -378,7 +381,7 @@ textarea.input { width: 100%; resize: vertical; min-height: 70px; }
 .card-hover .mini-btn {
   width: 32px; min-width: 0; padding: 0; height: 32px; border-radius: 10px; border: 0; cursor: pointer; display: inline-flex;
   align-items: center; justify-content: center; background: rgba(18, 20, 32, .88); color: #fff;
-  backdrop-filter: blur(8px); transition: background .15s, transform .12s;
+  transition: background .15s, transform .12s;
 }
 .card-hover .mini-btn:disabled { opacity: .5; cursor: default; }
 .card-hover .mini-btn:enabled:hover { background: var(--accent-a); transform: scale(1.08); }
@@ -397,11 +400,11 @@ textarea.input { width: 100%; resize: vertical; min-height: 70px; }
   box-shadow: 0 8px 18px -6px rgba(var(--tone-a), .9); transition: transform .12s;
 }
 .add-fab:hover { transform: scale(1.1); }
-.add-fab.in { background: rgba(18, 20, 32, .86); color: var(--success); cursor: default; backdrop-filter: blur(8px); }
+.add-fab.in { background: rgba(18, 20, 32, .86); color: var(--success); cursor: default; }
 .add-fab svg { width: 18px; height: 18px; }
 .in-lib-chip {
   position: absolute; top: 8px; right: 8px; padding: 3px 8px; border-radius: 8px; font-size: 11px; font-weight: 700;
-  background: rgba(16, 185, 129, .2); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, .4); backdrop-filter: blur(6px);
+  background: rgba(16, 185, 129, .2); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, .4);
 }
 
 .empty {
@@ -456,6 +459,7 @@ textarea.input { width: 100%; resize: vertical; min-height: 70px; }
   widows: 1;
 }
 .settings-grid > .set-card {
+  transition-property: background-color, border-color;
   display: inline-block;
   vertical-align: top;
   width: 100%;
@@ -646,22 +650,30 @@ body.frosted {
 body.frosted:is(.theme-light, .theme-sakura, .theme-sand) {
   --glass-edge: rgba(0, 0, 0, .08);
 }
-:where(body.frosted) :is(.sidebar, .mini-now, .sync-pill, .np-card, .anime-card,
-    .feed-card, .releases, .set-card, .rec-card, .genre-panel, .modal, .toast) {
+:where(body.frosted) :is(.sidebar, .mini-now, .sync-pill, .np-card,
+    .toolbar, .feed-card, .releases, .set-card, .rec-card, .genre-panel, .modal, .toast) {
   background-color: var(--glass-panel);
   backdrop-filter: blur(14px) saturate(130%);
   border: 1px solid var(--glass-edge);
 }
+body.frosted .toolbar { position: relative; z-index: 2; border-radius: var(--radius); }
 body.frosted .sidebar {
   background-color: color-mix(in srgb, var(--sidebar) var(--glass-percent), transparent);
 }
 
+/* Retain the glass tint without a blur layer per poster. */
+:where(body.frosted) .anime-card {
+  background-color: var(--glass-panel);
+  border-color: var(--glass-edge);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  body.frosted *, body.frosted *::before, body.frosted *::after {
+  body *, body *::before, body *::after {
     animation: none !important;
     transition: none !important;
   }
-  body.frosted :is(.anime-card:hover, .anime-card:hover .card-cover, .rec-card:hover,
+  body .anime-card:hover { translate: none; }
+  body :is(.anime-card:hover .card-cover, .rec-card:hover,
       .add-fab:hover, .mini-btn:enabled:hover, .btn:active, .toast.leaving) {
     transform: none;
   }
