@@ -666,6 +666,7 @@ body.frosted:is(.theme-light, .theme-sakura, .theme-sand) {
   border: 1px solid var(--glass-edge);
 }
 body.frosted .toolbar { position: relative; z-index: 2; border-radius: var(--radius); }
+body.frosted #page-library .toolbar { border-color: transparent; }
 body.frosted .sidebar {
   background-color: color-mix(in srgb, var(--sidebar) var(--glass-percent), transparent);
 }
