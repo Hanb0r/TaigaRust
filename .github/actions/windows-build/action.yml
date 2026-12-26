@@ -1,6 +1,10 @@
 name: Build TaigaRust for Windows x64
-description: Check, test and build the standalone GNU executable
+description: Check and test TaigaRust with GNU tools and optionally build the standalone executable
 inputs:
+  full-build:
+    description: Run and verify the standalone Windows release build
+    required: false
+    default: 'false'
   release-tag:
     description: Optional stable tag whose version must match the application
     required: false
@@ -78,6 +82,7 @@ runs:
         key: cargo-windows-gnu-registry-${{ hashFiles('TaigaRust/Cargo.lock') }}
 
     - name: Restore locked dependencies
+      if: inputs.full-build == 'true'
       shell: pwsh
       working-directory: TaigaRust
       run: cargo fetch --locked --target x86_64-pc-windows-gnu
@@ -97,7 +102,13 @@ runs:
       working-directory: TaigaRust
       run: cargo test --locked
 
+    - name: Summarize checks
+      shell: pwsh
+      run: |
+        'Passed: node --check web/app.js, cargo check --locked, cargo test --locked.' >> $env:GITHUB_STEP_SUMMARY
+
     - name: Build and verify the standalone EXE
+      if: inputs.full-build == 'true'
       id: build
       shell: pwsh
       working-directory: TaigaRust
@@ -127,5 +138,6 @@ runs:
         $sha256 = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($sha256 -cnotmatch '^[0-9a-f]{64}$') { throw 'Could not calculate SHA-256' }
         "sha256=$sha256" >> $env:GITHUB_OUTPUT
+        "Size of TaigaRust.exe: $($exe.Length) bytes" >> $env:GITHUB_STEP_SUMMARY
         "SHA-256 for TaigaRust.exe: $sha256" >> $env:GITHUB_STEP_SUMMARY
         Write-Output "SHA-256 for TaigaRust.exe: $sha256"

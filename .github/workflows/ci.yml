@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      full_build:
+        description: Run the complete Windows release build and executable verification.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,8 +25,11 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/windows-build
+        with:
+          full-build: ${{ github.event_name == 'workflow_dispatch' && inputs.full_build }}
 
       - name: Upload the standalone executable
+        if: github.event_name == 'workflow_dispatch' && inputs.full_build
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: TaigaRust-windows-x64

@@ -35,6 +35,7 @@ jobs:
       - uses: ./.github/actions/windows-build
         id: build
         with:
+          full-build: 'true'
           release-tag: ${{ github.ref_name }}
 
       - name: Stage the standalone executable
