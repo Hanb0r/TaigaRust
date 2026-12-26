@@ -105,7 +105,7 @@ runs:
     - name: Summarize checks
       shell: pwsh
       run: |
-        'Passed: node --check web/app.js, cargo check --locked, cargo test --locked.' >> $env:GITHUB_STEP_SUMMARY
+        'Passed: `node --check web/app.js`, `cargo check --locked`, `cargo test --locked`.' >> $env:GITHUB_STEP_SUMMARY
 
     - name: Build and verify the standalone EXE
       if: inputs.full-build == 'true'

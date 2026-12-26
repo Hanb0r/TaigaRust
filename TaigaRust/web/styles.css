@@ -262,10 +262,70 @@ textarea.input { width: 100%; resize: vertical; min-height: 70px; }
 }
 .genre-picker[open] summary::after { transform: rotate(225deg); margin-top: 3px; }
 .genre-picker.selected summary { border-color: var(--accent-a); color: var(--accent-text); }
+:is(#page-library, #page-discover) > .toolbar > .sort-controls,
+#page-discover > .toolbar > #discover-season-controls {
+  --dropdown-inset: 16px;
+  --dropdown-chevron-width: 10px;
+  display: inline-grid;
+  grid-template-columns: auto auto;
+}
+:is(#lib-sort, #disc-sort, #season-select, #year-select) {
+  appearance: none;
+  min-block-size: 39px;
+  padding-inline: var(--dropdown-inset) calc(var(--dropdown-inset) + var(--dropdown-chevron-width) + 6px);
+}
+#page-discover > .toolbar > #discover-season-controls { column-gap: inherit; }
+:is(#lib-sort, #disc-sort, #season-select) { grid-area: 1 / 1; }
+#year-select { grid-area: 1 / 2; }
+:is(#page-library, #page-discover) > .toolbar > .sort-controls > .sort-order { grid-area: 1 / 2; }
+:is(#lib-genre, #disc-genre) > summary { width: 152px; padding-inline: 16px; }
+:is(#page-library, #page-discover) > .toolbar > .sort-controls::after,
+#page-discover > .toolbar > #discover-season-controls::before,
+#page-discover > .toolbar > #discover-season-controls::after,
+:is(#lib-genre, #disc-genre) > summary::after {
+  content: "";
+  width: 10px; height: 6px; margin: 0; border: 0; transform: none;
+  background-color: currentColor;
+  clip-path: polygon(0 1px, 1px 0, 50% 4px, 9px 0, 100% 1px, 50% 6px);
+  pointer-events: none;
+}
+:is(#page-library, #page-discover) > .toolbar > .sort-controls::after,
+#page-discover > .toolbar > #discover-season-controls::before,
+#page-discover > .toolbar > #discover-season-controls::after {
+  place-self: center end;
+  width: var(--dropdown-chevron-width);
+  margin-inline-end: calc(var(--dropdown-inset) + 1px);
+}
+:is(#page-library, #page-discover) > .toolbar > .sort-controls::after,
+#page-discover > .toolbar > #discover-season-controls::before { grid-area: 1 / 1; }
+#page-discover > .toolbar > #discover-season-controls::after { grid-area: 1 / 2; }
+:is(#lib-genre, #disc-genre)[open] > summary::after { margin: 0; transform: scaleY(-1); }
+@media (forced-colors: active) {
+  :is(#page-library, #page-discover) > .toolbar > .sort-controls::after,
+  #page-discover > .toolbar > #discover-season-controls::before,
+  #page-discover > .toolbar > #discover-season-controls::after,
+  :is(#lib-genre, #disc-genre) > summary::after {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
+}
 .genre-panel {
   position: absolute; z-index: 5; top: calc(100% + 7px); right: 0;
   display: flex; flex-direction: column; width: 318px; gap: 10px; padding: 12px;
   background: var(--panel); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: var(--shadow);
+}
+/* Keep the open panel inside the toolbar when the trigger wraps. */
+@supports (left: anchor(right)) {
+  :is(#page-library, #page-discover) > .toolbar { position: relative; }
+  :is(#lib-genre, #disc-genre) { position: static; }
+  :is(#lib-genre, #disc-genre) > summary { anchor-name: --toolbar-genre; }
+  :is(#lib-genre, #disc-genre) > .genre-panel {
+    position-anchor: --toolbar-genre;
+    top: calc(anchor(bottom) + 7px);
+    right: auto;
+    left: max(0px, calc(anchor(right) - 318px));
+    max-width: 100%;
+  }
 }
 .genre-panel .seg-btn { flex: 1; padding: 6px 4px; font-size: 13px; }
 .genre-options { max-height: min(32vh, 300px); overflow-y: auto; overscroll-behavior: contain; }
@@ -666,7 +726,11 @@ body.frosted:is(.theme-light, .theme-sakura, .theme-sand) {
   border: 1px solid var(--glass-edge);
 }
 body.frosted .toolbar { position: relative; z-index: 2; border-radius: var(--radius); }
-body.frosted #page-library .toolbar { border-color: transparent; }
+body.frosted :is(#page-library, #page-discover, #page-torrents) > .toolbar {
+  background-color: transparent;
+  backdrop-filter: none;
+  border-color: transparent;
+}
 body.frosted .sidebar {
   background-color: color-mix(in srgb, var(--sidebar) var(--glass-percent), transparent);
 }
