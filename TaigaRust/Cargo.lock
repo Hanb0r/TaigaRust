@@ -3035,7 +3035,7 @@ dependencies = [
 
 [[package]]
 name = "taigarust"
-version = "3.2.4"
+version = "3.3.0"
 dependencies = [
  "anyhow",
  "native-tls",
@@ -3050,6 +3050,7 @@ dependencies = [
  "ureq",
  "url",
  "webview2-com-sys",
+ "windows",
  "windows-sys 0.59.0",
 ]
 

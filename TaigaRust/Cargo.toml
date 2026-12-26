@@ -1,6 +1,6 @@
 [package]
 name="taigarust"
-version="3.2.4"
+version="3.3.0"
 edition="2024"
 
 [features]
@@ -21,6 +21,7 @@ roxmltree="0.20"
 scraper="0.22"
 windows-sys={version="0.59",features=["Win32_UI_WindowsAndMessaging","Win32_System_Threading","Win32_System_Registry","Win32_Security_Cryptography","Win32_System_Memory","Win32_Foundation","Win32_UI_Shell","Win32_Security"]}
 serde_bencode="0.2"
+windows = { version = "0.62", features = ["Foundation", "Media_Control", "Win32_Storage_Packaging_Appx", "Win32_System_Com", "Win32_System_WinRT", "Win32_UI_Shell_Common"] }
 tauri = { version = "2", default-features = false, features = ["wry", "image-ico", "custom-protocol"] }
 
 # The MinGW loader ABI in src/webview2_loader.rs matches this SDK archive.

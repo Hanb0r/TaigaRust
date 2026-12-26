@@ -9,7 +9,7 @@
   };
   await until('bootstrap', () => state.bootstrap && state.page === 'library');
   const status = await api('/api/status');
-  if (status.version !== '3.2.3' || status.version !== state.bootstrap.version ||
+  if (status.version !== '3.3.0' || status.version !== state.bootstrap.version ||
       document.querySelector('#app-version').textContent !== status.version) {
     throw Error('Version mismatch between status, bootstrap and sidebar');
   }
@@ -18,8 +18,19 @@
   }
   if (state.libFilter.sort !== 'added' || document.querySelector('#lib-sort').value !== 'added') throw Error('Default library sort');
   if (state.libFilter.genres.size || document.querySelector('#genre-label').textContent !== 'Все жанры') throw Error('Default genre filter');
-  const row = {service_id:52991,title:'Фрирен',title_english:'Frieren',score:80,progress:3,total_episodes:28,list_status:'WATCHING'};
+  await go('statistics');
+  const totalWatched = () => document.querySelector('.stat-totals strong')?.textContent;
+  if (totalWatched() !== '0' || !document.querySelector('#statistics-root .empty')) throw Error('Empty statistics');
+  const row = {service_id:52991,title:'Фрирен',title_english:'Frieren',score:80,progress:3,format:'TV',total_episodes:28,list_status:'WATCHING'};
+  await api('/api/import/json','POST',JSON.stringify([{...row, format:''}]));
+  await until('unknown format', () => totalWatched() === '0' &&
+    document.querySelector('.stat-formats small')?.textContent.includes('Не включено'));
   await api('/api/import/json','POST',JSON.stringify([row]));
+  await until('statistics after import', () => totalWatched() === '3' && !document.querySelector('.stat-formats small'));
+  if (document.querySelectorAll('.stat-months b').length !== 12 ||
+      [...document.querySelectorAll('.stat-months b')].some(b => b.textContent !== '0') ||
+      document.querySelector('[data-format="tv"] b')?.textContent !== '3') throw Error('Import statistics');
+  await go('library');
   await loadLibrary();
   const actions = [...document.querySelectorAll('#lib-grid .anime-card .mini-btn')];
   if (actions.length !== 5 || actions.some(b => b.offsetHeight !== 32 || b.offsetTop !== actions[0].offsetTop))
@@ -30,6 +41,17 @@
   template.innerHTML = libraryCard({...state.library[0], has_next_episode:true});
   const play = template.content.querySelector('.mini-btn');
   if (play.disabled || play.title !== 'Смотреть серию 4') throw Error('Available episode');
+  const playback = {status:'playing', playing:{
+    matched:state.library[0], parsed:{episode:4}, status:'matched',
+    elapsed_seconds:1199, threshold_seconds:1200, scrobbled:false
+  }};
+  handleNowPlaying(playback);
+  if (document.querySelector('.np-timer')?.textContent !== '19:59 / 20:00') throw Error('Playback threshold banner');
+  playback.playing = {...playback.playing, elapsed_seconds:1200, scrobbled:true};
+  handleNowPlaying(playback);
+  if (document.querySelector('.np-timer') || !document.querySelector('.np-eyebrow')?.textContent.includes('Серия 4 засчитана'))
+    throw Error('Playback completion banner');
+  handleNowPlaying(null);
   document.querySelector('.anime-card').click();
   await until('open card', () => document.querySelector('#ed-progress'));
   document.querySelector('#ed-progress').value = '4';
@@ -38,7 +60,114 @@
   if (items[0]?.progress !== 4) throw Error('update');
   document.querySelector('[data-page=settings]').click();
   await until('settings',()=>document.querySelector('.theme-picker'));
+  if (!document.querySelector('#page-settings').textContent.includes('после 20 минут воспроизведения'))
+    throw Error('Playback threshold setting');
+  const settingsPage = document.querySelector('#page-settings');
+  if (![...settingsPage.querySelectorAll('.set-desc')].some(el => el.textContent.startsWith(`TaigaRust ${status.version} •`)))
+    throw Error('About version differs from status');
+  const settingsGrid = document.querySelector('#settings-root');
+  const cards = [...settingsGrid.querySelectorAll('.settings-card')];
+  if (cards.length !== 7) throw Error('Expected all Settings sections');
+  const wideColumns = [
+    ['#sync-root'], ['#refresh-all-genres'], ['#watch-folders', '#app-language'],
+    ['#torrent-dir'], ['#updates', '.fix-list']
+  ];
+  const sixColumns = [
+    ['#sync-root'], ['#refresh-all-genres'], ['#app-language'], ['#watch-folders'],
+    ['#torrent-dir'], ['#updates', '.fix-list']
+  ];
+  const dataPath = settingsGrid.querySelector('.settings-data .kv .mono');
+  const originalPath = dataPath.textContent;
+  // Exercise the Settings container at widths independent of the test window and display DPI.
+  try {
+    dataPath.textContent = String.raw`C:\Users\Sample\AppData\Roaming\TaigaRust`;
+    const pathRange = document.createRange();
+    pathRange.selectNodeContents(dataPath);
+    for (const [width, columns, maxCardWidth, expectedSpan] of [
+      [650, 1, 576], [750, 2, 504], [988, 2, 504], [1600, 3, 480],
+      [1728, 4, 420, 1728], [2111, 4, 480, 2026.56],
+      [2112, 5, 563, 2112], [2200, 5, 563, 2112], [2300, 5, 563, 2208],
+      [2687, 5, 563, 2368], [2688, 6, 549, 2688], [2900, 6, 549, 2784],
+      [3050, 6, 549, 2880], [4700, 6, 549, 2880], [6000, 6, 549, 2880]
+    ]) {
+      settingsPage.style.width = width + 'px';
+      const gridBounds = settingsGrid.getBoundingClientRect();
+      const heading = settingsPage.querySelector('h1').getBoundingClientRect();
+      const positions = cards.map(card => card.getBoundingClientRect());
+      const inset = gridBounds.left - settingsPage.getBoundingClientRect().left;
+      const starts = [...new Set(positions.map(rect => rect.left))].sort((a, b) => a - b);
+      const gap = parseFloat(getComputedStyle(settingsGrid).columnGap);
+      const wide = columns >= 5;
+      const layout = columns === 6 ? sixColumns : wideColumns;
+      const weights = columns === 6 ? [1, 1.18, 1, 1.04, 1.32, 1.1]
+        : wide ? [1, .94, 1.04, 1.34, 1.1] : Array(columns).fill(1);
+      const unit = (gridBounds.width - gap * (columns - 1)) / weights.reduce((a, b) => a + b);
+      let left = gridBounds.left;
+      for (const [i, weight] of weights.entries()) {
+        const bounds = wide
+          ? layout[i].map(selector => settingsGrid.querySelector(selector).closest('.settings-card').getBoundingClientRect())
+          : positions.filter(rect => rect.left === starts[i]);
+        let top = gridBounds.top;
+        for (const rect of bounds) {
+          if (Math.abs(rect.left - left) > 1 || Math.abs(rect.width - unit * weight) > 1 ||
+              rect.width > maxCardWidth + 1 || (wide && Math.abs(rect.top - top) > 1))
+            throw Error('Settings column ' + (i + 1) + ' at workspace width ' + width);
+          top = rect.bottom + 16;
+        }
+        left += unit * weight + gap;
+      }
+      if (starts.length !== columns || gap < 16 || gap > 192 ||
+          (expectedSpan && Math.abs(gridBounds.width - expectedSpan) > 1) ||
+          (wide && (gap !== 24 || pathRange.getClientRects().length !== 1)) ||
+          Math.abs(inset * 2 + gridBounds.width - width) > 1 ||
+          Math.abs(heading.left - gridBounds.left) > 1 ||
+          settingsGrid.scrollWidth > settingsGrid.clientWidth + 1) {
+        throw Error('Settings layout at workspace width ' + width);
+      }
+    }
+  } finally {
+    dataPath.textContent = originalPath;
+    settingsPage.style.removeProperty('width');
+  }
   const allThemes=Object.keys(themes);
+  const originalTorrentApi = api;
+  const folderEndpoint = '/api/settings/torrent-download-folder/';
+  const initialFolder = state.settings.torrent_download_dir;
+  const torrentFileFolder = state.settings.torrent_dir;
+  const customFolder = 'D:\\Аниме и сериалы\\' + 'LongFolderName'.repeat(12);
+  const folderNode = id => document.getElementById('torrent-download-' + id);
+  if (!initialFolder || folderNode('path').textContent !== initialFolder) throw Error('Default torrent download folder');
+  let cancelFolder = true, opened = 0;
+  api = async (path, method, body) => {
+    if (path === folderEndpoint + 'choose' && method === 'POST')
+      return cancelFolder ? {cancelled:true} : {settings:{torrent_download_dir:customFolder}};
+    if (path === folderEndpoint + 'open' && method === 'POST' && body === undefined) {
+      opened++;
+      throw Error(localMessage('Папка загрузок не найдена или недоступна'));
+    }
+    return originalTorrentApi(path, method, body);
+  };
+  try {
+    await chooseTorrentDownloadFolder(folderNode('choose'));
+    if (folderNode('path').textContent !== initialFolder) throw Error('Cancelled folder selection');
+    cancelFolder = false;
+    folderNode('choose').click();
+    await until('choose torrent folder', () => folderNode('path').textContent === customFolder);
+    if (state.settings.torrent_dir !== torrentFileFolder || folderNode('open').disabled)
+      throw Error('Torrent file folder changed or Open disabled');
+    folderNode('open').click();
+    await until('missing torrent folder', () => opened === 1 &&
+      document.getElementById('toasts').textContent.includes('Папка загрузок не найдена или недоступна'));
+  } finally {
+    api = originalTorrentApi;
+  }
+  if ((await api('/api/bootstrap')).settings.torrent_download_dir !== initialFolder)
+    throw Error('Unexpected change to persisted download folder');
+  let folderRejected = false;
+  try { await api('/api/settings', 'PUT', {torrent_download_dir:'.'}); } catch { folderRejected = true; }
+  if (!folderRejected) throw Error('Accepted an unvalidated download folder through settings');
+  state.settings.torrent_download_dir = initialFolder;
+  renderSettings();
   const autoCheck = () => document.querySelector('input[data-key="auto_check_updates"]');
   if (!autoCheck()?.checked || state.settings.auto_check_updates !== true) throw Error('Default update preference');
   for (const value of [false, true]) {
@@ -100,15 +229,53 @@
         label('notes') !== release.body || document.querySelector('#unsafe-notes'))
       throw Error('Russian update labels, versions, date or plain-text notes');
 
-    if (allThemes.length !== 7) throw Error('Expected seven themes');
+    if (allThemes.length !== 9) throw Error('Expected nine themes');
     for (const id of allThemes) {
       document.querySelector('input[name=theme][value='+id+']').click();
       await until('switch '+id,()=>document.body.classList.contains('theme-'+id)&&!document.querySelector('.theme-picker').disabled);
       await wait(180);
+      if ((await api('/api/bootstrap')).settings.theme !== id) throw Error('Saved theme ' + id);
+      const slider = document.getElementById('glass-opacity');
+      const toggle = document.querySelector('[data-key=frosted_glass]');
+      const panel = document.querySelector('.set-card');
+      const alpha = el => {
+        const color = getComputedStyle(el).backgroundColor;
+        return Number(color.match(/(?:\/ |, )([01]?\.\d+)\)$/)?.[1] ?? 1);
+      };
+      for (const value of [20, 50, 100, 75]) {
+        slider.value = value;
+        slider.dispatchEvent(new Event('input'));
+        if (slider.disabled || Math.abs(alpha(panel) - value / 100) > .01 ||
+            !getComputedStyle(panel).backdropFilter.includes('blur') ||
+            (document.body.classList.contains('native-backdrop') && alpha(document.body) === 1))
+          throw Error('Glass preview ' + id + ' ' + value);
+      }
+      for (const enabled of [false, true]) {
+        toggle.click();
+        await until('glass toggle ' + id, () => !toggle.disabled);
+        if (toggle.checked !== enabled || slider.disabled === enabled ||
+            (getComputedStyle(panel).backdropFilter !== 'none') !== enabled ||
+            (!enabled && (alpha(panel) !== 1 || alpha(document.body) !== 1)))
+          throw Error('Glass switch ' + id);
+        const folder = document.getElementById('torrent-download-folder');
+        if (folderNode('path').textContent !== initialFolder || folder.scrollWidth > folder.clientWidth + 1 ||
+            (getComputedStyle(folder.closest('.set-card')).backdropFilter !== 'none') !== enabled)
+          throw Error('Torrent folder layout or glass in theme ' + id);
+      }
+      const choices = [...document.querySelectorAll('.theme-choice')];
+      if (choices.length !== 9 || new Set(choices.map(c => c.offsetTop)).size !== 3 ||
+          new Set(choices.map(c => c.offsetLeft)).size !== 3) throw Error('Theme grid ' + id);
       const card = document.getElementById('updates');
       if (!card.offsetWidth || card.scrollWidth > card.clientWidth + 1 ||
           !el('download').offsetWidth || el('download').disabled || el('check').disabled)
         throw Error('Update layout or controls in theme ' + id);
+      await go('statistics');
+      const stats = document.querySelector('#statistics-root');
+      if (totalWatched() !== '4' || stats.querySelectorAll('.stat-months b').length !== 12 ||
+          stats.querySelector('.stat-months > div:last-child b')?.textContent !== '1' ||
+          !stats.innerText.includes('Жанр не указан') || stats.scrollWidth > stats.clientWidth + 1)
+        throw Error('Statistics layout or data in theme ' + id);
+      await go('settings');
     }
 
     const changeLanguage = async value => {
@@ -118,9 +285,16 @@
       await until('language ' + value, () => document.documentElement.lang === value);
     };
     await changeLanguage('en');
+    if (folderNode('choose').textContent.trim() !== 'Choose folder' ||
+        folderNode('open').textContent.trim() !== 'Open folder') throw Error('English torrent folder controls');
     if (!document.querySelector('#updates h3').textContent.includes('Updates') ||
         label('check') !== 'Check for updates' || label('download') !== 'Download and install' ||
         !label('status').includes('Version 3.10.0 is available')) throw Error('English update labels');
+    await go('statistics');
+    if (!document.querySelector('#statistics-root').innerText.includes('Episodes watched by month') ||
+        document.querySelector('.stat-formats')?.innerText.includes('TV episodes') !== true)
+      throw Error('English statistics');
+    await go('settings');
     const check = async (response, text) => {
       checkResult = response;
       el('check').click();
@@ -166,6 +340,97 @@
   await go('torrents');
   await until('feeds',()=>document.querySelector('#feeds-list').innerText.includes('Test RSS'));
   await api('/api/feeds/'+feed.id,'DELETE');
+  // Exercise the real controls and page merging without contacting Shikimori.
+  const d = state.discover;
+  d.loadedOnce = true;
+  await go('discover');
+  setDiscoverTab('search');
+  const panel = document.querySelector('#disc-advanced');
+  panel.open = true;
+  const form = document.querySelector('#disc-form');
+  const fields = form.elements;
+  const base = { kinds: [], library: 'ALL' };
+  const low = { service_id: 1, title: 'Low', format: 'TV', total_episodes: 12, average_score: '7.5', aired_on: '2020-01-01', members: 11 };
+  const high = { service_id: 2, title: 'High', format: 'OVA', total_episodes: 24, average_score: 8.25, aired_on: '2022-01-01', members: 22 };
+  const unknown = { service_id: 3, title: 'Unknown', average_score: '0.0', total_episodes: 0 };
+  const checkFilter = (item, values, expected) => {
+    if (matchesAdvanced(item, {...base, ...values}) !== expected) throw Error('Filter ' + JSON.stringify(values));
+  };
+  checkFilter(unknown, {}, true);
+  checkFilter(unknown, {maxScore:9}, false);
+  checkFilter(unknown, {maxEpisodes:24}, false);
+  checkFilter({...low, format:'MOVIE', total_episodes:1, average_score:8}, {kinds:['movie'], minScore:8, library:'NONE', maxEpisodes:1}, true);
+  checkFilter(low, {minScore:7.51}, false);
+  checkFilter({...low,average_score:'10.0'}, {minScore:10,maxScore:10}, true);
+  checkFilter({...low,average_score:'9.99'}, {minScore:10}, false);
+  checkFilter(high, {maxScore:8.24}, false);
+  checkFilter(low, {minEpisodes:13}, false);
+  checkFilter(high, {maxEpisodes:23}, false);
+  checkFilter(low, {kinds:['movie','ova']}, false);
+  for (const local_status of STATUS_LIST.slice(1)) {
+    const linked = {...low, in_library:true, local_status, local_progress:11};
+    checkFilter(linked, {library:local_status}, true);
+    checkFilter(linked, {library:'NONE'}, false);
+    checkFilter(linked, {exclude:true}, local_status !== 'COMPLETED');
+    checkFilter({...linked,local_progress:12}, {exclude:true}, false);
+  }
+  checkFilter({...unknown,in_library:true,local_progress:3}, {exclude:true}, true);
+  for (const sort of ['score','episodes','aired_on','popularity']) {
+    for (const order of ['asc','desc']) {
+      const result = sortedDiscoverItems({items:[unknown, high, low], advanced:base, sort, order});
+      if (result[0] !== (order === 'asc' ? low : high) || result[2] !== unknown) throw Error(sort + order);
+    }
+  }
+  const pages = [];
+  api = async (path,...args) => {
+    if (!path.startsWith('/api/anime/search?')) return originalApi(path,...args);
+    const qs = new URLSearchParams(path.split('?')[1]);
+    pages.push(qs);
+    return qs.get('page') === '1' ? {items:[unknown],has_next:true} : {items:[low,high,low],has_next:false};
+  };
+  try {
+    for (const theme of allThemes) {
+      state.settings.theme = theme;
+      applyTheme();
+      for (const lang of ['en','ru']) {
+        applyLanguage(lang);
+        panel.style.width = '620px';
+        if (panel.scrollWidth > panel.clientWidth + 1 || !panel.innerText.includes(lang === 'en' ? 'Advanced filters' : 'Расширенные фильтры'))
+          throw Error('Advanced layout ' + theme + lang);
+        panel.style.width = '';
+      }
+    }
+    fields.minScore.value = '8.5';
+    fields.maxScore.value = '8.25';
+    await applyAdvanced();
+    if (pages.length || !document.querySelector('#disc-invalid').textContent) throw Error('Invalid rating');
+    fields.minScore.value = '7.5';
+    fields.minEpisodes.value = '25';
+    fields.maxEpisodes.value = '24';
+    await applyAdvanced();
+    if (pages.length) throw Error('Invalid episode range');
+    fields.minEpisodes.value = '12';
+    for (const input of form.querySelectorAll('[value=tv],[value=ova]')) input.checked = true;
+    d.genres = new Set(['Drama','Comedy']);
+    d.genreMode = 'any';
+    await applyAdvanced();
+    if (!document.querySelector('#disc-more button') || document.querySelector('#disc-grid .anime-card')) throw Error('Empty page');
+    await loadSearch(2);
+    if (pages[1].get('genre_mode') !== 'any' || JSON.parse(pages[1].get('genres')).length !== 2 ||
+        pages[1].get('kind') !== 'tv,ova' || pages[1].get('score') !== '7' ||
+        document.querySelectorAll('#disc-grid .anime-card').length !== 2 || d.hasNext) throw Error('Combined pages');
+    await changeSort('disc', 'score');
+    changeSort('disc');
+    if (pages.length !== 2 || sortedDiscoverItems(d)[0] !== low) throw Error('Sort after Show More');
+    fields.maxEpisodes.value = '12';
+    await applyAdvanced();
+    if (pages.length !== 2 || document.querySelectorAll('#disc-grid .anime-card').length !== 1) throw Error('Local reuse');
+    resetDiscoverFilters();
+    if (d.genres.size || advancedSummary(d.advanced) || pages.length !== 2) throw Error('Discovery reset');
+  } finally {
+    api = originalApi;
+    panel.open = false;
+  }
   let catalog = 'offline';
   if (window.testCatalog) {
     state.discover.loadedOnce = true;
@@ -177,10 +442,18 @@
     catalog = state.discover.items.length;
   }
   const batch = Array.from({length:673},(_,i)=>({...row, service_id:100000+i, title:'Тайтл '+i, genres:['Комедия']}));
+  batch[0].format = 'MOVIE';
+  batch[0].list_status = 'COMPLETED';
   batch[0].genres.push('Драма');
   batch[1].genres = ['Драма'];
   batch[1].score = 95;
   await api('/api/import/json','POST',JSON.stringify(batch));
+  await go('library');
+  await go('statistics');
+  if (document.querySelector('[data-format="movie"] b')?.textContent !== '1' ||
+      document.querySelector('[data-format="tv"] b')?.textContent.replace(/\D/g, '') !== '2020')
+    throw Error('Movie and TV totals');
+  if (document.querySelector('.stat-genre b')?.textContent !== '672') throw Error('Genre statistics');
   await go('library');
   if (document.querySelector('#lib-enrich-genres')) throw Error('Genre refresh still in library');
   const count = document.querySelectorAll('#lib-grid .anime-card').length;

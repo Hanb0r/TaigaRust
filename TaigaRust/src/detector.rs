@@ -1,6 +1,14 @@
 use super::*;
 use regex::Regex;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use windows::Foundation::TypedEventHandler;
+use windows::Media::Control::{
+    GlobalSystemMediaTransportControlsSession as MediaSession,
+    GlobalSystemMediaTransportControlsSessionManager as MediaManager,
+    GlobalSystemMediaTransportControlsSessionPlaybackStatus as MediaStatus,
+};
+use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
+use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
 use windows_sys::Win32::{Foundation::*, System::Threading::*, UI::WindowsAndMessaging::*};
 const BROWSERS: &[&str] = &["chrome", "msedge", "firefox", "brave", "browser"];
 unsafe extern "system" fn window(hwnd: HWND, data: LPARAM) -> BOOL {
@@ -24,8 +32,8 @@ unsafe extern "system" fn window(hwnd: HWND, data: LPARAM) -> BOOL {
         }
         let mut size = 2048;
         let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut size);
-        CloseHandle(h);
         if ok == 0 {
+            CloseHandle(h);
             return 1;
         }
         let exe = String::from_utf16_lossy(&buf[..size as usize]).to_lowercase();
@@ -58,18 +66,34 @@ unsafe extern "system" fn window(hwnd: HWND, data: LPARAM) -> BOOL {
                     .iter()
                     .any(|k| title.to_lowercase().contains(k)))
         {
-            (*(data as *mut Vec<V>))
-                .push(json!({"name":name,"title":title,"window":[pid,hwnd as usize]}))
+            let mut app_id = [0u16; 256];
+            let mut app_id_len = app_id.len() as u32;
+            let app_id_result = GetApplicationUserModelId(
+                windows::Win32::Foundation::HANDLE(h),
+                &mut app_id_len,
+                Some(windows::core::PWSTR(app_id.as_mut_ptr())),
+            );
+            let app_id = (app_id_result.0 == 0 && app_id_len > 1)
+                .then(|| String::from_utf16_lossy(&app_id[..app_id_len as usize - 1]));
+            (*(data as *mut Vec<V>)).push(json!({"name":name,"title":title,
+                "window":[pid,hwnd as usize],"exe":exe,"app_id":app_id}));
         }
+        CloseHandle(h);
         1
     }
 }
-pub fn players() -> Vec<V> {
+fn playback_windows() -> Vec<V> {
     let mut out = Vec::new();
     unsafe {
         EnumWindows(Some(window), &mut out as *mut _ as isize);
     }
     out
+}
+pub fn players() -> Vec<V> {
+    playback_windows()
+        .into_iter()
+        .map(|p| json!({"name":p["name"],"title":p["title"],"window":p["window"]}))
+        .collect()
 }
 macro_rules! re {
     ($r:literal) => {{
@@ -229,9 +253,286 @@ fn scan(
     }
 }
 
-const MIN_WATCH_SECS: u64 = 600;
-fn watched(elapsed: Duration) -> bool {
-    elapsed >= Duration::from_secs(MIN_WATCH_SECS)
+const MIN_WATCH_SECS: u64 = 1200;
+const MAX_SAMPLE_GAP: Duration = Duration::from_secs(8);
+const TICKS_PER_SECOND: f64 = 10_000_000.0;
+
+#[derive(Clone, Copy)]
+struct PlaybackSample {
+    observed: Instant,
+    updated: i64,
+    position: i64,
+    rate: f64,
+    revision: u64,
+}
+
+#[derive(Default)]
+struct WatchProgress {
+    elapsed: Duration,
+    credited_through: Option<Instant>,
+    completed: bool,
+}
+
+impl WatchProgress {
+    fn credit(&mut self, start: Instant, end: Instant, interval: Duration) {
+        if self.credited_through.is_some_and(|last| start < last) {
+            return;
+        }
+        self.credited_through = Some(end);
+        self.elapsed = (self.elapsed + interval).min(Duration::from_secs(MIN_WATCH_SECS));
+    }
+
+    fn complete(&mut self) -> bool {
+        if self.completed || self.elapsed < Duration::from_secs(MIN_WATCH_SECS) {
+            return false;
+        }
+        self.completed = true;
+        true
+    }
+}
+
+#[derive(Default)]
+struct PlaybackClock {
+    previous: Option<PlaybackSample>,
+}
+
+impl PlaybackClock {
+    fn sample(&mut self, current: Option<PlaybackSample>, progress: &mut WatchProgress) {
+        let previous = self.previous;
+        self.previous = current;
+        let (Some(previous), Some(current)) = (previous, current) else {
+            return;
+        };
+        if previous.revision != current.revision || previous.rate != current.rate {
+            return;
+        }
+        if previous.updated == current.updated {
+            // Repeated snapshots do not confirm any new playback.
+            self.previous = Some(previous);
+            return;
+        }
+        let observed = current
+            .observed
+            .saturating_duration_since(previous.observed);
+        let reported = (current.updated - previous.updated) as f64 / TICKS_PER_SECOND;
+        let advanced =
+            (current.position - previous.position) as f64 / TICKS_PER_SECOND / current.rate;
+        // Reject stale baselines and discontinuities. The allowance is for
+        // timestamp jitter, and never increases the duration credited.
+        if observed > MAX_SAMPLE_GAP
+            || reported <= 0.0
+            || reported > MAX_SAMPLE_GAP.as_secs_f64()
+            || advanced <= 0.0
+            || reported > observed.as_secs_f64() + 3.0
+            || advanced > reported + 0.050
+        {
+            return;
+        }
+        let interval = Duration::from_secs_f64(advanced.min(reported));
+        progress.credit(previous.observed, current.observed, interval);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Episode {
+    id: i64,
+    service_id: i64,
+    number: i64,
+}
+
+static WATCH_PROGRESS: LazyLock<Mutex<HashMap<Episode, WatchProgress>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+impl Episode {
+    fn new(item: &V, number: i64) -> Self {
+        Self {
+            id: n(&item["id"]),
+            service_id: n(&item["service_id"]),
+            number,
+        }
+    }
+
+    fn observe(self, clock: &mut PlaybackClock, sample: Option<PlaybackSample>, auto: bool) {
+        let completed = {
+            let mut episodes = WATCH_PROGRESS.lock().unwrap();
+            let progress = episodes.entry(self).or_default();
+            clock.sample(sample, progress);
+            sample.is_some() && auto && progress.complete()
+        };
+        if completed {
+            let _ = edit(
+                self.id,
+                "resolve",
+                &json!({
+                    "episode": self.number, "service_id": self.service_id,
+                }),
+            );
+        }
+    }
+
+    fn elapsed(self) -> u64 {
+        WATCH_PROGRESS
+            .lock()
+            .unwrap()
+            .get(&self)
+            .map_or(0, |progress| progress.elapsed.as_secs())
+    }
+}
+
+struct Runtime;
+
+impl Runtime {
+    fn initialize() -> Option<Self> {
+        unsafe { RoInitialize(RO_INIT_MULTITHREADED).ok()? };
+        Some(Self)
+    }
+}
+
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        unsafe { RoUninitialize() };
+    }
+}
+
+struct ObservedSession {
+    session: MediaSession,
+    playback_changed: i64,
+    media_changed: i64,
+}
+
+impl Drop for ObservedSession {
+    fn drop(&mut self) {
+        let _ = self
+            .session
+            .RemovePlaybackInfoChanged(self.playback_changed);
+        let _ = self
+            .session
+            .RemoveMediaPropertiesChanged(self.media_changed);
+    }
+}
+
+struct MediaPlayback {
+    session: Option<ObservedSession>,
+    revision: Arc<AtomicU64>,
+    manager: MediaManager,
+    _runtime: Runtime,
+}
+
+impl MediaPlayback {
+    fn connect() -> Option<Self> {
+        let runtime = Runtime::initialize()?;
+        Some(Self {
+            session: None,
+            revision: Arc::default(),
+            manager: MediaManager::RequestAsync().ok()?.join().ok()?,
+            _runtime: runtime,
+        })
+    }
+
+    fn sample(
+        &mut self,
+        player: &V,
+        matches_title: impl Fn(&str) -> bool,
+    ) -> Option<PlaybackSample> {
+        let mut sessions = self
+            .manager
+            .GetSessions()
+            .ok()?
+            .into_iter()
+            .filter(|session| {
+                session.SourceAppUserModelId().is_ok_and(|id| {
+                    let id = id.to_string_lossy();
+                    !id.is_empty()
+                        && ["exe", "app_id", "name"]
+                            .iter()
+                            .any(|key| id.eq_ignore_ascii_case(s(&player[key])))
+                })
+            });
+        let session = sessions.next()?;
+        if sessions.next().is_some() {
+            return None;
+        }
+        if !self
+            .session
+            .as_ref()
+            .is_some_and(|observed| observed.session == session)
+        {
+            let revision = self.revision.clone();
+            let playback_changed = session
+                .PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| {
+                    revision.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                }))
+                .ok()?;
+            let revision = self.revision.clone();
+            let media_changed =
+                match session.MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| {
+                    revision.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                })) {
+                    Ok(token) => token,
+                    Err(_) => {
+                        let _ = session.RemovePlaybackInfoChanged(playback_changed);
+                        return None;
+                    }
+                };
+            self.session = Some(ObservedSession {
+                session: session.clone(),
+                playback_changed,
+                media_changed,
+            });
+            self.revision.fetch_add(1, Ordering::SeqCst);
+        }
+        let revision = self.revision.load(Ordering::SeqCst);
+        let title = session
+            .TryGetMediaPropertiesAsync()
+            .ok()?
+            .join()
+            .ok()?
+            .Title()
+            .ok()?;
+        if title.is_empty() || !matches_title(&title.to_string_lossy()) {
+            return None;
+        }
+        let playback = session.GetPlaybackInfo().ok()?;
+        if playback.PlaybackStatus().ok()? != MediaStatus::Playing {
+            return None;
+        }
+        let rate = playback
+            .PlaybackRate()
+            .and_then(|rate| rate.Value())
+            .unwrap_or(1.0);
+        let timeline = session.GetTimelineProperties().ok()?;
+        let updated = timeline.LastUpdatedTime().ok()?.UniversalTime;
+        let position = timeline.Position().ok()?.Duration;
+        if !rate.is_finite()
+            || rate <= 0.0
+            || updated <= 0
+            || position < 0
+            || self.revision.load(Ordering::SeqCst) != revision
+        {
+            return None;
+        }
+        Some(PlaybackSample {
+            observed: Instant::now(),
+            updated,
+            position,
+            rate,
+            revision,
+        })
+    }
+}
+
+fn same_episode_title(window: &str, media: &str) -> bool {
+    let a = parse(window);
+    let b = parse(media);
+    let title = norm(s(&a["title"]));
+    !title.is_empty()
+        && title == norm(s(&b["title"]))
+        && a["episode"].is_number()
+        && a["episode"] == b["episode"]
+        && n(&a["season"]).max(1) == n(&b["season"]).max(1)
+        && a["is_special"] == b["is_special"]
 }
 
 pub(super) struct Tracking {
@@ -254,7 +555,7 @@ impl Tracking {
         }
         let counted =
             ep > 0 && p["parsed"]["is_special"] != true && n(&p["matched"]["progress"]) >= ep;
-        p["elapsed_seconds"] = json!(self.started.elapsed().as_secs());
+        p["elapsed_seconds"] = json!(Episode::new(&p["matched"], ep).elapsed());
         p["threshold_seconds"] = json!(MIN_WATCH_SECS);
         p["scrobbled"] = json!(counted);
         json!({"status":"playing","playing":p})
@@ -353,7 +654,7 @@ fn track(
     process: Option<OwnedHandle>,
     mut windows: impl FnMut() -> Vec<V>,
     on_start: impl FnOnce(Instant, &V),
-    on_watched: impl FnOnce(),
+    mut on_sample: impl FnMut(&V),
 ) {
     // Single-instance players may hand off to another PID. Once matched,
     // follow only the visible episode window, never a resident launcher.
@@ -381,19 +682,14 @@ fn track(
     };
     let started = Instant::now();
     on_start(started, &window);
-    let mut count = Some(on_watched);
     loop {
+        on_sample(&window);
         thread::sleep(Duration::from_millis(250));
         if !windows()
             .iter()
             .any(|p| p["window"] == window["window"] && play.matches_player(p))
         {
             return;
-        }
-        if watched(started.elapsed()) {
-            if let Some(save) = count.take() {
-                save();
-            }
         }
     }
 }
@@ -424,7 +720,7 @@ pub fn local_episode(id: i64, request: Option<&V>) -> Result<V> {
         names,
     });
     let path = path.to_str().context("Неверный путь к файлу")?;
-    let existing: Vec<_> = players()
+    let existing: Vec<_> = playback_windows()
         .into_iter()
         .filter(|p| play.matches_player(p))
         .map(|p| p["window"].clone())
@@ -433,11 +729,14 @@ pub fn local_episode(id: i64, request: Option<&V>) -> Result<V> {
     let process = launch_player(path)?;
     thread::Builder::new().spawn(move || {
         let _session = session;
+        let episode = Episode::new(&a, ep);
+        let mut clock = PlaybackClock::default();
+        let mut media = MediaPlayback::connect();
         track(
             &play,
             &existing,
             process,
-            players,
+            playback_windows,
             |started, window| {
                 NOW.lock().unwrap().push(Tracking {
                     local_id: Some(id),
@@ -447,12 +746,11 @@ pub fn local_episode(id: i64, request: Option<&V>) -> Result<V> {
                     "parsed":{"title":a["title"],"episode":ep},"matched":a,"status":"matched"}),
                 });
             },
-            || {
-                let _ = edit(
-                    id,
-                    "resolve",
-                    &json!({"episode":ep,"service_id":a["service_id"]}),
-                );
+            |window| {
+                let sample = media
+                    .as_mut()
+                    .and_then(|media| media.sample(window, |title| play.matches(title)));
+                episode.observe(&mut clock, sample, true);
             },
         );
     })?;
@@ -525,12 +823,14 @@ pub fn resolve(id: i64, ep: i64) -> Result<V> {
 }
 pub fn monitor() {
     let mut prev = V::Null;
-    let mut pending: Option<(Instant, i64, V)> = None;
+    let mut pending: Option<Episode> = None;
+    let mut clock = PlaybackClock::default();
+    let mut media = MediaPlayback::connect();
     loop {
         thread::sleep(Duration::from_secs(3));
         let st = db()["settings"].clone();
         let player = if st["detect_enabled"] == true {
-            players()
+            playback_windows()
                 .into_iter()
                 .find(|p| !parse(s(&p["title"]))["episode"].is_null())
                 .unwrap_or(V::Null)
@@ -538,17 +838,27 @@ pub fn monitor() {
             V::Null
         };
         if prev == player {
-            if st["auto_scrobble"] == true
-                && let Some((started, id, body)) = &pending
-                && watched(started.elapsed())
-            {
-                let _ = edit(*id, "resolve", body);
-                pending = None;
+            if let Some(episode) = pending {
+                let title = s(&player["title"]);
+                let local = LOCAL.lock().unwrap().iter().any(|(&id, play)| {
+                    (id == episode.id && episode.number == play.episode) || play.matches(title)
+                });
+                let sample = if local {
+                    None
+                } else {
+                    media.as_mut().and_then(|media| {
+                        media.sample(&player, |media_title| {
+                            same_episode_title(title, media_title)
+                        })
+                    })
+                };
+                episode.observe(&mut clock, sample, st["auto_scrobble"] == true && !local);
             }
             continue;
         }
         prev = player;
         pending = None;
+        clock = PlaybackClock::default();
         NOW.lock().unwrap().retain(|t| t.local_id.is_some());
         if prev.is_null() {
             continue;
@@ -596,13 +906,7 @@ pub fn monitor() {
             "unknown"
         };
         if r["would_scrobble"] == true {
-            pending = Some((
-                started,
-                n(&r["best"]["id"]),
-                json!({
-                    "episode":r["parsed"]["episode"],"service_id":r["best"]["service_id"]
-                }),
-            ));
+            pending = Some(Episode::new(&r["best"], n(&r["parsed"]["episode"])));
         }
         NOW.lock().unwrap().push(Tracking {
             local_id: None,
@@ -707,7 +1011,7 @@ mod tests {
                     assert_eq!(p, &current);
                     active = true;
                 },
-                || panic!("short playback counted"),
+                |_| {},
             );
             assert!(active);
         }
@@ -716,7 +1020,14 @@ mod tests {
 
     #[test]
     fn playback_banner_tracks_library_progress_and_session_lifetime() {
-        let item = json!({"id":7,"title":"Show","progress":2});
+        let item = json!({"id":7,"service_id":77,"title":"Show","progress":2});
+        WATCH_PROGRESS.lock().unwrap().insert(
+            Episode::new(&item, 3),
+            WatchProgress {
+                elapsed: Duration::from_secs(255),
+                ..WatchProgress::default()
+            },
+        );
         let mut library = json!({"items":[item]});
         let mut sessions = vec![Tracking {
             local_id: None,
@@ -729,10 +1040,11 @@ mod tests {
         let p = &snapshot["playing"];
         assert_eq!(p["matched"]["title"], "Show");
         assert_eq!(p["parsed"]["episode"], 3);
-        assert!(n(&p["elapsed_seconds"]) >= 255);
-        assert_eq!(p["threshold_seconds"], 600);
+        assert_eq!(p["elapsed_seconds"], 255);
+        assert_eq!(p["threshold_seconds"], 1200);
         assert_eq!(p["scrobbled"], false);
-        active.started -= Duration::from_secs(345);
+        active.started -= Duration::from_secs(1200);
+        assert_eq!(active.snapshot(&library)["playing"]["elapsed_seconds"], 255);
         assert_eq!(active.snapshot(&library)["playing"]["scrobbled"], false);
         library["items"][0]["progress"] = json!(3);
         assert_eq!(active.snapshot(&library)["playing"]["scrobbled"], true);
@@ -744,9 +1056,6 @@ mod tests {
 
     #[test]
     fn playback_threshold_and_episode() {
-        assert!(!watched(Duration::from_millis(599_999)));
-        assert!(watched(Duration::from_secs(600)));
-        assert!(watched(Duration::from_secs(601)));
         assert_eq!(next_episode(&json!({"progress":4})), 5);
         assert_eq!(next_episode(&json!({"progress":4,"total_episodes":5})), 5);
         assert_eq!(next_episode(&json!({"progress":5,"total_episodes":5})), 1);
@@ -759,6 +1068,111 @@ mod tests {
         assert!(play.matches("Show S01E03 - mpv"));
         assert!(!play.matches("Show - 04.mkv"));
         assert!(!play.matches("Other - 03.mkv"));
+        assert!(same_episode_title("Show S02E03.mkv - VLC", "Show S02E03"));
+        assert!(!same_episode_title("Show S02E03", "Show S01E03"));
+        assert!(!same_episode_title("Show - 03", "Show - 04"));
+        assert!(!same_episode_title("Show - 03", "Show"));
+    }
+
+    fn sample(start: Instant, time: u64, position: i64) -> PlaybackSample {
+        PlaybackSample {
+            observed: start + Duration::from_secs(time),
+            updated: (time as i64 + 1) * 10_000_000,
+            position: position * 10_000_000,
+            rate: 1.0,
+            revision: 0,
+        }
+    }
+
+    #[test]
+    fn playback_completes_exactly_once_at_twenty_minutes() {
+        let start = Instant::now();
+        let mut clock = PlaybackClock::default();
+        let mut progress = WatchProgress::default();
+        for sec in 0..1200 {
+            clock.sample(Some(sample(start, sec, sec as i64)), &mut progress);
+            assert!(!progress.complete());
+        }
+        assert_eq!(progress.elapsed, Duration::from_secs(1199));
+        let mut stopped = PlaybackClock::default();
+        stopped.sample(None, &mut progress);
+        assert!(!progress.complete());
+        clock.sample(Some(sample(start, 1200, 1200)), &mut progress);
+        assert!(progress.complete());
+        clock.sample(Some(sample(start, 1201, 1201)), &mut progress);
+        assert!(!progress.complete());
+    }
+
+    #[test]
+    fn playback_excludes_pause_buffer_stop_and_seeks() {
+        let start = Instant::now();
+        let mut clock = PlaybackClock::default();
+        let mut progress = WatchProgress::default();
+        for (time, position) in [
+            (0, Some(0)),
+            (1, Some(1)),
+            (2, None),
+            (600, None), // Paused or stopped
+            (601, Some(1)),
+            (602, Some(1)),    // Buffering with a stalled position
+            (603, Some(1201)), // Forward seek
+            (604, Some(4)),    // Backward seek
+            (605, Some(5)),
+        ] {
+            clock.sample(position.map(|p| sample(start, time, p)), &mut progress);
+        }
+        assert_eq!(progress.elapsed, Duration::from_secs(2));
+        let mut resumed = sample(start, 606, 6);
+        resumed.revision = 2; // The player paused and resumed between polls.
+        clock.sample(Some(resumed), &mut progress);
+        assert_eq!(progress.elapsed, Duration::from_secs(2));
+        assert!(!progress.complete());
+    }
+
+    #[test]
+    fn reopening_preserves_confirmed_time_and_episodes_stay_separate() {
+        let start = Instant::now();
+        let a = json!({"id":42,"service_id":420});
+        let first = Episode::new(&a, 1);
+        let second = Episode::new(&a, 2);
+        let mut episodes: HashMap<Episode, WatchProgress> = HashMap::new();
+        let mut watch = |episode, from, to, position| {
+            let mut clock = PlaybackClock::default();
+            let progress = episodes.entry(episode).or_default();
+            for time in from..=to {
+                clock.sample(
+                    Some(sample(start, time, position + (time - from) as i64)),
+                    progress,
+                );
+            }
+            (progress.elapsed.as_secs(), progress.complete())
+        };
+        assert_eq!(watch(first, 0, 1199, 0), (1199, false));
+        assert_eq!(watch(second, 1200, 1201, 0), (1, false));
+        assert_eq!(watch(first, 1500, 1500, 1600), (1199, false));
+        assert_eq!(watch(first, 1501, 1502, 1600), (1200, true));
+        assert_eq!(watch(first, 1600, 1601, 1700), (1200, false));
+        assert_eq!(watch(second, 1700, 1701, 5), (2, false));
+    }
+
+    #[test]
+    fn playback_uses_viewing_seconds_at_other_rates_and_ignores_stale_samples() {
+        let start = Instant::now();
+        let mut clock = PlaybackClock::default();
+        let mut progress = WatchProgress::default();
+        let twice_speed = |time| PlaybackSample {
+            rate: 2.0,
+            ..sample(start, time, time as i64 * 2)
+        };
+        clock.sample(Some(twice_speed(0)), &mut progress);
+        clock.sample(Some(twice_speed(0)), &mut progress);
+        clock.sample(Some(twice_speed(1)), &mut progress);
+        clock.sample(Some(twice_speed(20)), &mut progress);
+        assert_eq!(progress.elapsed, Duration::from_secs(1));
+        let mut overlapping = PlaybackClock::default();
+        overlapping.sample(Some(twice_speed(0)), &mut progress);
+        overlapping.sample(Some(twice_speed(1)), &mut progress);
+        assert_eq!(progress.elapsed, Duration::from_secs(1));
     }
     #[test]
     fn detection() {

@@ -23,7 +23,9 @@ mod webview2_loader;
 mod detector;
 mod feeds;
 mod shiki;
+mod statistics;
 mod taskbar;
+mod torrent_download;
 mod updater;
 #[cfg(feature = "ui-test")]
 mod ui_test;
@@ -98,8 +100,13 @@ fn glass_opacity(value: &V) -> i64 {
 }
 
 fn load() -> Result<V> {
-    let path = DIR.join("library.json");
-    let mut d: V = if path.exists() {
+    load_from(&DIR)
+}
+
+fn load_from(data_dir: &Path) -> Result<V> {
+    let path = data_dir.join("library.json");
+    let has_profile = path.exists();
+    let mut d: V = if has_profile {
         serde_json::from_slice(&fs::read(path)?)?
     } else {
         json!({"items":[],"feeds":[],"releases":[],"activity":[]})
@@ -108,7 +115,7 @@ fn load() -> Result<V> {
         ensure!(d[k].is_array(), "Повреждена база данных")
     }
     feeds::upgrade_library_feeds(d["feeds"].as_array_mut().unwrap());
-    let mut settings = json!({"theme":"dark","start_status":"PLANNED","title_language":"ru","detect_enabled":true,"auto_add_detected":false,"auto_scrobble":false,"watch_folders":[],"torrent_dir":DIR.join("torrents"),"torrent_auto_open":false,"torrent_refresh_minutes":20});
+    let mut settings = json!({"theme":"dark","start_status":"PLANNED","title_language":"ru","detect_enabled":true,"auto_add_detected":false,"auto_scrobble":false,"watch_folders":[],"torrent_dir":data_dir.join("torrents"),"torrent_auto_open":false,"torrent_refresh_minutes":20});
     for key in feeds::NETWORK_KEYS {
         settings[key] = json!("");
     }
@@ -133,6 +140,8 @@ fn load() -> Result<V> {
             }
         }
     }
+    settings[torrent_download::KEY] =
+        torrent_download::restore(&d["settings"][torrent_download::KEY], has_profile, data_dir);
     settings["glass_opacity"] = json!(glass_opacity(&d["settings"]["glass_opacity"]));
     settings["title_language"] = json!(language(&settings["title_language"]));
     d["settings"] = settings;
@@ -144,15 +153,20 @@ fn update(f: impl FnOnce(&mut V) -> Result<V>) -> Result<V> {
     ensure!(!updater::restarting(), "TaigaRust");
     let mut d = guard.clone();
     let result = f(&mut d)?;
-    let tmp = DIR.join("library.tmp");
-    let mut out = fs::File::create(&tmp)?;
-    serde_json::to_writer(&mut out, &d)?;
-    out.sync_all()?;
-    drop(out);
-    fs::rename(tmp, DIR.join("library.json"))?;
+    save_database(&DIR, &d)?;
     *guard = d;
     REV.fetch_add(1, Ordering::Relaxed);
     Ok(result)
+}
+
+fn save_database(data_dir: &Path, d: &V) -> Result<()> {
+    let tmp = data_dir.join("library.tmp");
+    let mut out = fs::File::create(&tmp)?;
+    serde_json::to_writer(&mut out, d)?;
+    out.sync_all()?;
+    drop(out);
+    fs::rename(tmp, data_dir.join("library.json"))?;
+    Ok(())
 }
 fn log(d: &mut V, msg: String) {
     let a = d["activity"].as_array_mut().unwrap();
@@ -405,6 +419,7 @@ fn edit(id: i64, op: &str, b: &V) -> Result<V> {
             log(d, format!("Удалено локально — {}", s(&a["title"])));
             return Ok(json!({"ok":true}));
         }
+        let previous = d["items"][i]["progress"].clone();
         let mut advanced = false;
         let a = &mut d["items"][i];
         if let Some(v) = meta {
@@ -460,6 +475,9 @@ fn edit(id: i64, op: &str, b: &V) -> Result<V> {
             advanced = n(&a["progress"]) > n(&before["progress"]);
         }
         let a = a.clone();
+        if advanced {
+            statistics::record_increase(d, &a, &previous, b.get("entered_progress"));
+        }
         if advanced
             && n(&a["service_id"]) > 0
             && d["settings"]["auto_push_shikimori"] == true
@@ -538,6 +556,11 @@ fn route(method: &str, path: &str, q: Query, raw: &str) -> Result<V> {
                 "genres":{"running":genres.running,"result":genres.result}}),
             )
         }
+        ("GET", ["statistics"]) => {
+            let starts: [u64; 12] = serde_json::from_str(q.get("months").context("months")?)?;
+            ensure!(starts.windows(2).all(|pair| pair[0] < pair[1]));
+            Ok(statistics::summary(&db(), starts, now()))
+        }
         ("GET", ["library"]) => {
             let (mut result, roots) = {
                 let d = db();
@@ -567,7 +590,11 @@ fn route(method: &str, path: &str, q: Query, raw: &str) -> Result<V> {
         ("PUT", ["settings"]) => update(|d| {
             let settings = &mut d["settings"];
             for (k, v) in b.as_object().context("settings")? {
-                ensure!(!k.starts_with("shikimori") && settings.get(k).is_some());
+                ensure!(
+                    !k.starts_with("shikimori")
+                        && k != torrent_download::KEY
+                        && settings.get(k).is_some()
+                );
                 if matches!(
                     k.as_str(),
                     "auto_push_shikimori" | "minimize_to_tray" | "close_to_tray"
@@ -590,6 +617,9 @@ fn route(method: &str, path: &str, q: Query, raw: &str) -> Result<V> {
             let u = url::Url::parse(s(&b["url"]))?;
             ensure!(matches!(u.scheme(), "https" | "http"));
             open(u.as_str())
+        }
+        ("POST", ["settings", "torrent-download-folder", "open"]) => {
+            torrent_download::open_download_folder()
         }
         ("POST", ["system", "open-folder"]) => {
             let path = s(&b["path"]);
@@ -615,11 +645,13 @@ fn route(method: &str, path: &str, q: Query, raw: &str) -> Result<V> {
 }
 fn theme_icon(theme: &str) -> &'static [u8] {
     match theme {
-        "light" => include_bytes!("../assets/themes/light.ico"),
         "ocean" => include_bytes!("../assets/themes/ocean.ico"),
         "forest" => include_bytes!("../assets/themes/forest.ico"),
         "sakura" => include_bytes!("../assets/themes/sakura.ico"),
         "sand" => include_bytes!("../assets/themes/sand.ico"),
+        "dark" | "light" => include_bytes!("../assets/themes/dark.ico"),
+        "amethyst" => include_bytes!("../assets/themes/amethyst.ico"),
+        "ruby" => include_bytes!("../assets/themes/ruby.ico"),
         "graphite" => include_bytes!("../assets/themes/graphite.ico"),
         _ => include_bytes!("../assets/TaigaRust.ico"),
     }
@@ -673,7 +705,6 @@ fn set_backdrop(window: &WebviewWindow, enabled: bool) -> bool {
 
 fn dispatch(method: &str, path: &str, raw: &str) -> Result<V> {
     ensure!(path.starts_with("/api/"), "Неизвестный запрос");
-    ensure!(raw.len() <= 32_000_000, "Размер данных превышает 32 МБ");
     let (path, params) = path.split_once('?').unwrap_or((path, ""));
     let query = url::form_urlencoded::parse(params.as_bytes())
         .into_owned()
@@ -688,6 +719,16 @@ async fn request(
     path: String,
     raw: String,
 ) -> Result<V, String> {
+    if raw.len() > 32_000_000 {
+        return Err("Размер данных превышает 32 МБ".to_owned());
+    }
+    if method == "POST" && path == "/api/settings/torrent-download-folder/choose" {
+        let owner = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+        return tauri::async_runtime::spawn_blocking(move || torrent_download::choose(owner))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string());
+    }
     let changes = (method == "PUT" && path == "/api/settings")
         .then(|| serde_json::from_str::<V>(&raw).ok())
         .flatten();

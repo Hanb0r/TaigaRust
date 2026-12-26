@@ -36,6 +36,9 @@
         <button class="nav-item" data-page="torrents" onclick="go('torrents')">
           <span class="nav-ico" data-ico="download"></span> <span data-i18n="Торренты">Торренты</span>
         </button>
+        <button class="nav-item" data-page="statistics" onclick="go('statistics')">
+          <span class="nav-ico" data-ico="chart"></span> <span data-i18n="Статистика">Статистика</span>
+        </button>
         <button class="nav-item" data-page="settings" onclick="go('settings')">
           <span class="nav-ico" data-ico="settings"></span> <span data-i18n="Настройки">Настройки</span>
         </button>
@@ -52,7 +55,7 @@
         <div id="sync-pill" class="sync-pill">
           <span class="dot"></span> <span id="sync-pill-text" data-i18n="Shikimori не подключён">Shikimori не подключён</span>
         </div>
-        <div class="version">v<span id="app-version">3.2.3</span></div>
+        <div class="version">v<span id="app-version">3.3.0</span></div>
       </div>
     </aside>
 
@@ -128,6 +131,7 @@
         <div class="toolbar">
           <div id="discover-season-controls" class="disc-filters">
             <select id="season-select" class="select">
+              <option value="ALL" data-i18n="Весь год">Весь год</option>
               <option value="WINTER" data-i18n="Зима">Зима</option>
               <option value="SPRING" data-i18n="Весна">Весна</option>
               <option value="SUMMER" data-i18n="Лето">Лето</option>
@@ -138,7 +142,7 @@
 
           <div id="discover-search-controls" class="search-box grow hidden">
             <span data-ico="search"></span>
-            <input id="disc-search-input" type="text" data-i18n-placeholder="Название аниме (латиницей или японским)…" placeholder="Название аниме (латиницей или японским)…" onkeydown="if(event.key==='Enter') loadSearch(1)">
+            <input id="disc-search-input" type="text" data-i18n-placeholder="Название или пустое поле для всего каталога" placeholder="Название аниме (латиницей или японским)…" onkeydown="if(event.key==='Enter') loadSearch(1)">
           </div>
           <details id="disc-genre" class="genre-picker"></details>
           <div class="sort-controls">
@@ -155,6 +159,41 @@
           <button id="disc-find" class="btn btn-primary hidden" onclick="loadSearch(1)" data-i18n="Найти">Найти</button>
         </div>
 
+        <details id="disc-advanced" class="set-card">
+          <summary><span data-i18n="Расширенные фильтры">Расширенные фильтры</span> <span id="disc-active" class="small"></span></summary>
+          <form id="disc-form" novalidate onsubmit="event.preventDefault(); applyAdvanced()" oninput="$('#disc-invalid').textContent=''">
+            <div class="disc-options" id="disc-formats"></div>
+            <div class="disc-ranges">
+              <div class="field">
+                <label data-i18n="Рейтинг Shikimori (0–10)">Рейтинг Shikimori (0–10)</label>
+                <div class="disc-pair">
+                  <input class="input" name="minScore" type="number" step="any" min="0" max="10" data-i18n-placeholder="От" data-i18n-aria-label="Минимальный рейтинг">
+                  <input class="input" name="maxScore" type="number" step="any" min="0" max="10" data-i18n-placeholder="До" data-i18n-aria-label="Максимальный рейтинг">
+                </div>
+              </div>
+              <div class="field">
+                <label data-i18n="Число серий">Число серий</label>
+                <div class="disc-pair">
+                  <input class="input" name="minEpisodes" type="number" min="1" data-i18n-placeholder="От" data-i18n-aria-label="Минимум серий">
+                  <input class="input" name="maxEpisodes" type="number" min="1" data-i18n-placeholder="До" data-i18n-aria-label="Максимум серий">
+                </div>
+              </div>
+              <div class="field">
+                <label for="disc-status" data-i18n="Статус в библиотеке">Статус в библиотеке</label>
+                <div class="disc-status-select">
+                  <select class="select" name="library" id="disc-status"></select>
+                </div>
+              </div>
+            </div>
+            <div class="disc-options">
+              <label class="check"><input type="checkbox" name="exclude"><span data-i18n="Исключить просмотренные">Исключить просмотренные</span></label>
+              <button class="btn btn-primary btn-sm" data-i18n="Применить">Применить</button>
+              <button class="btn btn-ghost btn-sm" type="button" onclick="resetDiscoverFilters()" data-i18n="Сбросить фильтры">Сбросить фильтры</button>
+            </div>
+            <div id="disc-invalid" role="alert"></div>
+          </form>
+        </details>
+        <div id="disc-scope" class="muted small"></div>
         <div id="disc-grid" class="card-grid"></div>
         <div id="disc-more" class="more-row"></div>
       </section>
@@ -182,6 +221,16 @@
         </div>
 
         <div id="releases-table" class="releases"></div>
+      </section>
+
+      <section id="page-statistics" class="page hidden">
+        <header class="page-head">
+          <div>
+            <h1 data-i18n="Статистика просмотров">Статистика просмотров</h1>
+            <p class="muted" data-i18n="По сохранённому прогрессу и статусам во всей библиотеке">По сохранённому прогрессу и статусам во всей библиотеке</p>
+          </div>
+        </header>
+        <div id="statistics-root" aria-live="polite"><p class="muted" data-i18n="Загрузка…">Загрузка…</p></div>
       </section>
 
       <section id="page-settings" class="page hidden">

@@ -742,33 +742,76 @@ fn releases(q: &Query) -> V {
 fn download(id: i64) -> Result<V> {
     let d = db();
     let i = find(&d["releases"], "id", id).context("Релиз не найден")?;
-    let raw = s(&d["releases"][i]["torrent_url"]).to_owned();
+    let release = d["releases"][i].clone();
+    let settings = d["settings"].clone();
+    drop(d);
+    let result = download_release(&release, &settings, launch_torrent)?;
+    if result["magnet"] == true {
+        return Ok(result);
+    }
+    update(|d| {
+        if let Some(i) = find(&d["releases"], "id", id) {
+            d["releases"][i]["downloaded"] = json!(true);
+        }
+        Ok(result)
+    })
+}
+
+fn launch_torrent(source: &str, save_path: Option<&Path>) -> Result<()> {
+    match save_path {
+        Some(path) => torrent_download::add_to_qbittorrent(source, path),
+        None => open(source).map(|_| ()),
+    }
+}
+
+fn download_release(
+    release: &V,
+    settings: &V,
+    launch: impl FnOnce(&str, Option<&Path>) -> Result<()>,
+) -> Result<V> {
+    let raw = s(&release["torrent_url"]);
     if raw.starts_with("magnet:") {
-        ensure!(d["releases"][i]["source"] == "RuTracker", "Неподдерживаемый источник magnet");
-        let magnet = validated_magnet(&raw).context("Некорректная magnet-ссылка")?;
-        drop(d);
-        open(&magnet).context("Не удалось запустить торрент-клиент. Проверьте ассоциацию magnet в Windows")?;
+        ensure!(release["source"] == "RuTracker", "Неподдерживаемый источник magnet");
+        let magnet = validated_magnet(raw).context("Некорректная magnet-ссылка")?;
+        let path = torrent_download::configured(settings);
+        if path.is_some() {
+            // qBittorrent uses a literal pipe to separate arguments sent to a running instance.
+            launch(&magnet.replace('|', "%7C"), path)?;
+        } else {
+            launch(&magnet, path).context(
+                "Не удалось запустить торрент-клиент. Проверьте ассоциацию magnet в Windows",
+            )?;
+        }
         return Ok(json!({"magnet":true,"opened":true}));
     }
-    let u = url(&d["releases"][i]["torrent_url"])?;
-    let st = d["settings"].clone();
-    drop(d);
-    let agent = torrent_agent(&st)?;
+    let u = url(&release["torrent_url"])?;
+    let agent = torrent_agent(settings)?;
     let response = agent.get(u.as_str()).call()
         .map_err(|e| anyhow::anyhow!("{}", source_error("Загрузка", &e.into())))?;
     let final_url = url::Url::parse(response.get_url())?;
     let buf = bytes(response).map_err(|e| anyhow::anyhow!("{}", source_error("Загрузка", &e)))?;
+    save_torrent(n(&release["id"]), &buf, &u, &final_url, settings, launch)
+}
+
+fn save_torrent(
+    id: i64,
+    buf: &[u8],
+    initial_url: &url::Url,
+    final_url: &url::Url,
+    settings: &V,
+    launch: impl FnOnce(&str, Option<&Path>) -> Result<()>,
+) -> Result<V> {
     let torrent: serde_bencode::value::Value =
-        serde_bencode::from_bytes(&buf).context("Получен некорректный торрент")?;
+        serde_bencode::from_bytes(buf).context("Получен некорректный торрент")?;
     use serde_bencode::value::Value::Dict;
     ensure!(
         matches!(torrent,Dict(ref m) if matches!(m.get(&b"info"[..]),Some(Dict(info)) if info.contains_key(&b"name"[..])&&info.contains_key(&b"piece length"[..]))&&(m.contains_key(&b"announce"[..])||m.contains_key(&b"announce-list"[..]))),
         "Неверный формат torrent"
     );
-    let dir = Path::new(s(&st["torrent_dir"]));
+    let dir = Path::new(s(&settings["torrent_dir"]));
     fs::create_dir_all(dir)?;
     let path = dir.join(format!("Taiga-{id}-{}.torrent", now()));
-    fs::File::create_new(&path)?.write_all(&buf)?;
+    fs::File::create_new(&path)?.write_all(buf)?;
     let trusted = |x: &url::Url| {
         x.scheme() == "https"
             && matches!(
@@ -776,16 +819,16 @@ fn download(id: i64) -> Result<V> {
                 Some("nyaa.si" | "anidex.info" | "subsplease.org")
             )
     };
-    let opened = st["torrent_auto_open"] == true
-        && trusted(&u)
-        && trusted(&final_url)
-        && open(path.to_str().unwrap()).is_ok();
-    update(|d| {
-        if let Some(i) = find(&d["releases"], "id", id) {
-            d["releases"][i]["downloaded"] = json!(true)
+    let mut result = json!({"path":path,"opened":false});
+    if settings["torrent_auto_open"] == true && trusted(initial_url) && trusted(final_url) {
+        let save_path = torrent_download::configured(settings);
+        match launch(path.to_str().context("Некорректный путь к .torrent")?, save_path) {
+            Ok(()) => result["opened"] = json!(true),
+            Err(error) if save_path.is_some() => result["open_error"] = json!(error.to_string()),
+            Err(_) => {}
         }
-        Ok(json!({"path":path,"opened":opened}))
-    })
+    }
+    Ok(result)
 }
 fn save(id: Option<i64>, b: V) -> Result<V> {
     url(&b["url"])?;
@@ -846,6 +889,84 @@ pub fn route(method: &str, path: &[&str], q: &Query, b: V) -> Result<V> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn magnet_download_uses_configured_qbittorrent_folder_and_keeps_legacy_handoff() -> Result<()> {
+        let magnet = "magnet:?xt=urn:btih:0123456789012345678901234567890123456789&dn=Episode|Title";
+        let release = json!({"torrent_url":magnet,"source":"RuTracker"});
+        let path = Path::new(r"D:\Аниме и сериалы");
+        let settings = json!({torrent_download::KEY:path});
+        assert_eq!(
+            download_release(&release, &settings, |source, save_path| {
+                assert_eq!(source, magnet.replace('|', "%7C"));
+                assert_eq!(save_path, Some(path));
+                Ok(())
+            })?,
+            json!({"magnet":true,"opened":true})
+        );
+        download_release(&release, &json!({}), |source, save_path| {
+            assert_eq!(source, magnet);
+            assert_eq!(save_path, None);
+            Ok(())
+        })?;
+        let rejected = download_release(
+            &json!({"torrent_url":magnet,"source":"Nyaa"}),
+            &settings,
+            |_, _| panic!("Unexpected launch"),
+        );
+        assert!(rejected.is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn torrent_file_download_saves_metadata_and_uses_content_path_only_for_trusted_auto_open() -> Result<()> {
+        let dir = DIR.join("torrent-file-fixture");
+        let content = dir.join("Аниме и сериалы");
+        let trusted = url::Url::parse("https://nyaa.si/download/1.torrent")?;
+        let untrusted = url::Url::parse("https://example.test/download/1.torrent")?;
+        let torrent = b"d8:announce14:http://tracker4:infod4:name7:episode12:piece lengthi16384eee";
+        let mut settings = json!({"torrent_dir":dir,torrent_download::KEY:content,"torrent_auto_open":true});
+
+        let result = save_torrent(1, torrent, &trusted, &trusted, &settings, |source, save_path| {
+            assert_eq!(save_path, Some(content.as_path()));
+            let source = Path::new(source);
+            assert_eq!(source.parent(), Some(dir.as_path()));
+            assert_eq!(fs::read(source)?, torrent);
+            Ok(())
+        })?;
+        assert_eq!(result["opened"], true);
+
+        let result = save_torrent(2, torrent, &trusted, &trusted, &settings, |_, _| {
+            bail!("qBittorrent unavailable")
+        })?;
+        assert_eq!(result["opened"], false);
+        assert_eq!(result["open_error"], "qBittorrent unavailable");
+        assert!(Path::new(s(&result["path"])).is_file());
+
+        for (id, initial, final_url, auto_open) in [
+            (3, &trusted, &untrusted, true),
+            (4, &untrusted, &trusted, true),
+            (5, &trusted, &trusted, false),
+        ] {
+            settings["torrent_auto_open"] = json!(auto_open);
+            let result = save_torrent(id, torrent, initial, final_url, &settings, |_, _| {
+                panic!("Unexpected automatic launch")
+            })?;
+            assert_eq!(result["opened"], false);
+        }
+
+        settings["torrent_auto_open"] = json!(true);
+        settings[torrent_download::KEY] = V::Null;
+        save_torrent(6, torrent, &trusted, &trusted, &settings, |_, path| {
+            assert_eq!(path, None);
+            Ok(())
+        })?;
+        for entry in fs::read_dir(&dir)? {
+            fs::remove_file(entry?.path())?;
+        }
+        fs::remove_dir(dir)?;
+        Ok(())
+    }
+
     use super::*;
 
     #[test]

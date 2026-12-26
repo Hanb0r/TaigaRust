@@ -13,6 +13,7 @@ const state = {
   library: [],
   libFilter: { status: 'ALL', q: '', sort: 'added', order: 'desc', genres: new Set(), genreMode: 'all' },
   discover: {
+    advanced: { kinds: [], library: 'ALL' },
     tab: 'season', season: 'WINTER', year: new Date().getFullYear(), genres: new Set(), genreMode: 'all', sort: 'popularity', order: 'desc',
     page: 1, items: [], hasNext: false, query: '', reqId: 0, loadedOnce: false,
   },
@@ -101,6 +102,39 @@ const english = {
   "Осень": "Fall",
   "Название аниме (латиницей или японским)…": "Anime title in Latin or Japanese script…",
   "Сортировка загруженных результатов": "Sort loaded results",
+  "Весь год": "Full year",
+  "Расширенные фильтры": "Advanced filters",
+  "Рейтинг Shikimori (0–10)": "Shikimori rating (0–10)",
+  "Число серий": "Episode count",
+  "От": "Min",
+  "До": "Max",
+  "Минимальный рейтинг": "Minimum rating",
+  "Максимальный рейтинг": "Maximum rating",
+  "Минимум серий": "Minimum episodes",
+  "Максимум серий": "Maximum episodes",
+  "Статус в библиотеке": "Library status",
+  "Исключить просмотренные": "Exclude watched",
+  "Применить": "Apply",
+  "Сбросить фильтры": "Reset filters",
+  "Нет в библиотеке": "Not in library",
+  "ТВ-спешл": "TV Special",
+  "Фильм": "Movie",
+  "Спецвыпуск": "Special",
+  "Музыка": "Music",
+  "Укажите рейтинг от 0 до 10 и целое число серий от 1.": "Use a rating from 0 to 10 and a positive whole episode count.",
+  "Минимум не может превышать максимум.": "Minimum cannot exceed maximum.",
+  "Сортировка по загруженным страницам": "Sorted across loaded pages",
+  "По числу добавлений в списки": "By user list count",
+  "Нет данных о популярности": "Popularity data unavailable",
+  "Название или пустое поле для всего каталога": "Title or leave blank for the whole catalog",
+  "Сначала высокий рейтинг": "Highest rating",
+  "Сначала низкий рейтинг": "Lowest rating",
+  "Сначала популярные": "Most popular",
+  "Сначала менее популярные": "Least popular",
+  "Сначала новые": "Newest releases",
+  "Сначала старые": "Oldest releases",
+  "Сначала больше серий": "Most episodes",
+  "Сначала меньше серий": "Fewest episodes",
   "По популярности": "Popularity",
   "По числу серий": "Episode count",
   "По дате выхода": "Air date",
@@ -132,6 +166,8 @@ const english = {
   "Сакура": "Sakura",
   "Песок": "Sand",
   "Графит": "Graphite",
+  "Аметист": "Amethyst",
+  "Рубин": "Ruby",
   "Тема оформления": "Theme",
   "Матовое стекло": "Frosted Glass",
   "Прозрачность стекла": "Glass opacity",
@@ -347,7 +383,7 @@ const english = {
   "Включить детектор": "Enable detection",
   "Опрос медиаплееров и браузеров в фоне": "Check media players and browsers in the background",
   "Авто-скробблинг": "Auto-scrobble",
-  "Отмечать распознанную серию после 10 минут просмотра": "Mark a detected episode as watched after 10 minutes",
+  "Отмечать распознанную серию после 20 минут воспроизведения, подтверждённого плеером": "Mark a detected episode as watched after 20 minutes of playback reported by the player",
   "Добавлять новые тайтлы": "Add new titles",
   "Если файла нет в библиотеке — найти на Shikimori и добавить": "Look up missing titles on Shikimori and add them to your library",
   "Запущенные плееры": "Running players",
@@ -390,6 +426,15 @@ const english = {
   "Настройки RuTracker сохранены": "RuTracker settings saved",
   "RuTracker отключён": "RuTracker disconnected",
   "Папка сохранена": "Folder saved",
+  "Папка загрузок qBittorrent": "qBittorrent download folder",
+  "Выбрать папку": "Choose folder",
+  "Папка по умолчанию торрент-клиента": "Torrent client's default folder",
+  "Папка для новых загрузок, открытых в qBittorrent из TaigaRust.": "Used for new downloads opened in qBittorrent from TaigaRust.",
+  "Папка загрузок не найдена или недоступна": "The download folder is missing or inaccessible",
+  "Не удалось выбрать папку загрузок": "Could not choose the download folder",
+  "Не удалось открыть папку загрузок": "Could not open the download folder",
+  "Не найдена установленная программа qBittorrent": "Could not find an installed copy of qBittorrent",
+  "Не удалось передать загрузку в qBittorrent": "Could not send the download to qBittorrent",
   "Введите Client ID": "Enter your Client ID",
   "Вставьте код авторизации": "Paste your authorization code",
   "Проверяю код авторизации…": "Checking authorization code…",
@@ -468,6 +513,25 @@ const english = {
   "Спешл/OVA (эп. {0}) — прогресс не изменится": "Special/OVA (ep. {0}) — progress will stay unchanged",
   "Серия {0} засчитана": "Episode {0} counted",
   "Тайтлов в библиотеке: {0}": "Titles in library: {0}",
+  "Статистика": "Statistics",
+  "Статистика просмотров": "Viewing statistics",
+  "По сохранённому прогрессу и статусам во всей библиотеке": "Based on saved progress and statuses across your entire library",
+  "Всего просмотрено": "Total watched",
+  "Серии ТВ": "TV episodes",
+  "Спецсерии ТВ": "TV special episodes",
+  "Фильмы": "Movies",
+  "Спецвыпуски": "Special episodes",
+  "Музыкальные клипы": "Music videos",
+  "Не включено в итог из-за неизвестного или неподдерживаемого формата: {0}.": "Progress excluded from the total due to missing or unsupported formats: {0}.",
+  "Завершено аниме": "Anime completed",
+  "Начато аниме": "Anime started",
+  "Пока нет просмотров": "No viewing progress yet",
+  "Просмотрено серий по месяцам": "Episodes watched by month",
+  "Только новые серии, отмеченные в TaigaRust. Прошлые просмотры без точных дат не учтены.": "Only episodes newly marked in TaigaRust. Earlier progress without viewing dates is excluded.",
+  "Аниме по жанрам": "Anime by genre",
+  "Доля от всех начатых аниме. У одного аниме может быть несколько жанров.": "Share of all started titles. A title can have several genres.",
+  "Жанр не указан": "Unknown genre",
+  "Не удалось загрузить статистику": "Could not load statistics",
   "Показано релизов: {0}": "Releases shown: {0}"
 };
 
@@ -496,6 +560,7 @@ const SEASON_LABEL = { WINTER: 'Зима', SPRING: 'Весна', SUMMER: 'Лет
    Icons (feather-like, inline)
    ============================================================ */
 const ICONS = {
+  chart: '<path d="M4 3v17h17M9 15V9m5 6V4m5 11v-4"/>',
   library: '<path d="M4 19V6a2 2 0 0 1 2-2h12v14H6a2 2 0 0 0-2 2z"/><path d="M8 4v13"/>',
   compass: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
   download: '<path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14"/>',
@@ -623,7 +688,7 @@ function setupResizeMotion() {
     const height = window.innerHeight, scroll = main.scrollTop;
     let budget = 40;
     for (const card of visible) {
-      if (card.parentElement !== grid) continue;
+      if (!grid.contains(card)) continue;
       if (!budget--) break;
       const rect = card.getBoundingClientRect();
       if (rect.bottom <= 0 || rect.top >= height || !rect.width) continue;
@@ -702,16 +767,20 @@ function setupResizeMotion() {
     }
     refresh();
   }, { threshold: [0, 0.00001] });
+  // Settings stacks are transparent to the card animation at every width.
+  function* mountedCards(nodes) {
+    for (const node of nodes) {
+      if (node.matches?.('.settings-stack')) yield* node.children;
+      else if (node.matches?.('.card, .settings-card')) yield node;
+    }
+  }
   const mounts = new MutationObserver(records => {
     for (const { addedNodes, removedNodes } of records) {
-      for (const node of removedNodes) {
-        if (node.nodeType !== 1) continue;
+      for (const node of mountedCards(removedNodes)) {
         observer.unobserve(node);
         visible.delete(node);
       }
-      for (const node of addedNodes) {
-        if (node.matches?.('.card, .settings-card')) observer.observe(node);
-      }
+      for (const node of mountedCards(addedNodes)) observer.observe(node);
     }
   });
 
@@ -736,6 +805,7 @@ async function init() {
   setupGenrePicker(libraryPicker);
   setupGenrePicker(discoverPicker);
   setupYearSelect();
+  setupAdvanced();
   try {
     const b = await api('/api/bootstrap');
     state.bootstrap = b;
@@ -743,7 +813,7 @@ async function init() {
     state.activity = b.activity || [];
     state.settings = b.settings || {};
     state.syncRunning = !!b.sync_running;
-    $('#app-version').textContent = b.version || '3.2.4';
+    $('#app-version').textContent = b.version || '3.3.0';
     applyTheme();
     applyLanguage(state.settings.title_language);
     acceptUpdate(b.update);
@@ -759,7 +829,7 @@ async function init() {
 const themes = {
   dark: 'Тёмная', light: 'Светлая', ocean: 'Океан',
   forest: 'Тайга', sakura: 'Сакура', sand: 'Песок',
-  graphite: 'Графит',
+  graphite: 'Графит', amethyst: 'Аметист', ruby: 'Рубин',
 };
 
 function currentTheme() {
@@ -837,8 +907,10 @@ function applyLanguage(lang) {
     $('#genre-count').textContent = t('Найдено') + ' ' + state.library.length;
   }
   const d = state.discover;
+  $('#disc-active').textContent = advancedSummary(d.advanced);
+  $('#disc-invalid').textContent = '';
   if (d.error) renderDiscoverError(d.error);
-  else if (d.tab === 'search' && !d.query) showSearchPrompt();
+  else if (d.tab === 'search' && !d.query && !d.loadedOnce) showSearchPrompt();
   else if (d.loadedOnce || d.query) renderDiscover();
   if ($('#feeds-list').hasChildNodes()) renderFeeds();
   if ($('#releases-table').hasChildNodes()) renderReleases();
@@ -886,6 +958,7 @@ function connectEvents() {
         refreshLibraryDebounced();
         if (state.page === 'torrents') { loadFeeds(); refreshReleasesDebounced(); }
       }
+      if (state.page === 'statistics' && statisticsKey !== undefined) loadStatistics();
       revision = r.revision;
       handleNowPlaying(r.now);
       acceptUpdate(r.update);
@@ -945,6 +1018,7 @@ async function refreshCounts() {
   try {
     const res = await api('/api/library?status=ALL&sort=updated');
     rememberTitles(res.items || [], true);
+    refreshDiscoverLinks(res.items || []);
     state.counts = res.counts || state.counts;
     libraryGenres = res.genres || [];
     renderDiscoverGenres();
@@ -971,6 +1045,7 @@ async function go(page) {
   if (visit !== navigation) return;
   const d = state.discover;
   if (page === 'library') await loadLibrary(true);
+  else if (page === 'statistics') await loadStatistics();
   else if (page === 'discover' && d.tab === 'season' && !d.loadedOnce && seasonRequest !== d.reqId) await loadSeason(1);
   else if (page === 'torrents') await Promise.all([loadFeeds(true), loadReleases(true)]);
   else if (page === 'settings' && settingsKey !== settingsStamp()) {
@@ -1152,7 +1227,16 @@ function changeSort(prefix, criterion) {
   }
   updateSortControls(prefix, f);
   if (prefix === 'lib') return loadLibrary();
-  if (f.items.length) renderDiscover();
+  // Keep the loaded set for local sorts after Show More. REST popularity
+  // has no numeric field, so switching back to it needs the original order.
+  if (criterion && f.loadedOnce && criterion !== 'popularity' && (!f.hasNext || f.page > 1)) {
+    return renderDiscover();
+  }
+  if (criterion && (f.loadedOnce || $('#disc-grid .skeleton'))) {
+    if (f.tab === 'search') return loadSearch(1, f.query, true);
+    return loadSeason(1, true);
+  }
+  if (f.loadedOnce) renderDiscover();
 }
 function setupGenrePicker(picker) {
   picker.addEventListener('toggle', () => {
@@ -1192,7 +1276,7 @@ function applyGenres(picker) {
   if (f === state.libFilter) return loadLibrary();
   if (f.tab === 'season') return loadSeason(1);
   const query = $('#disc-search-input').value.trim();
-  if (query.length >= 2 || f.query) loadSearch(1, query.length >= 2 ? query : f.query);
+  if (query.length >= 2 || f.query || f.loadedOnce || f.genres.size || advancedSummary(f.advanced)) loadSearch(1, query.length >= 2 ? query : f.query);
 }
 
 function onGenreChange(input) {
@@ -1327,6 +1411,81 @@ function appendGenres(qs, f) {
     qs.set('genres', JSON.stringify([...f.genres]));
     qs.set('genre_mode', f.genreMode);
   }
+}
+
+let statisticsKey, statisticsRequest = 0;
+async function loadStatistics() {
+  const today = new Date();
+  const key = [dataVersion, language, today.getFullYear(), today.getMonth()].join(':');
+  if (key === statisticsKey) return;
+  statisticsKey = key;
+  const request = ++statisticsRequest;
+  const root = $('#statistics-root');
+  const dates = Array.from({length: 12}, (_, i) => new Date(today.getFullYear(), today.getMonth() - 11 + i, 1));
+  const months = dates.map(date => date.getTime() / 1000);
+  try {
+    const stats = await api('/api/statistics?' + new URLSearchParams({months: JSON.stringify(months)}));
+    if (request !== statisticsRequest) return;
+    renderStatistics(root, stats, dates);
+  } catch (error) {
+    if (request !== statisticsRequest) return;
+    statisticsKey = undefined;
+    root.innerHTML = `<div class="empty"><h3>${t('Не удалось загрузить статистику')}</h3>
+      <p>${esc(error.message)}</p><button class="btn" onclick="loadStatistics()">${t('Повторить')}</button></div>`;
+  }
+}
+
+function renderStatistics(root, stats, dates) {
+  const formats = [
+    ['tv', t('Серии ТВ')], ['tv_special', t('Спецсерии ТВ')], ['movie', t('Фильмы')],
+    ['ova', 'OVA'], ['ona', 'ONA'], ['special', t('Спецвыпуски')], ['music', t('Музыкальные клипы')]
+  ];
+  if (stats.content.oad) formats.splice(4, 0, ['oad', 'OAD']);
+  const breakdown = formats.map(([key, label]) =>
+    `<div data-format="${key}"><span>${label}</span><b>${(stats.content[key] || 0).toLocaleString(language)}</b></div>`
+  ).join('');
+  const metric = (icon, label, count) => `<div class="set-card">
+    <h3><span class="ico">${ico(icon)}</span>${t(label)}</h3>
+    <strong>${count.toLocaleString(language)}</strong></div>`;
+  const totals = `<div class="stat-totals">
+    ${metric('tv', 'Всего просмотрено', stats.total)}
+    ${metric('check', 'Завершено аниме', stats.completed)}
+    ${metric('eye', 'Начато аниме', stats.watched)}
+  </div>
+  <div class="set-card stat-formats">
+    ${breakdown}
+    ${stats.unclassified ? `<small class="muted">${t('Не включено в итог из-за неизвестного или неподдерживаемого формата: {0}.', stats.unclassified.toLocaleString(language))}</small>` : ''}
+  </div>`;
+  if (!stats.watched && !stats.months.some(Boolean)) {
+    root.innerHTML = totals + `<div class="empty"><h3>${t('Пока нет просмотров')}</h3></div>`;
+    return;
+  }
+  const month = new Intl.DateTimeFormat(language, {month:'short'});
+  const full = new Intl.DateTimeFormat(language, {month:'long', year:'numeric'});
+  const peak = Math.max(1, ...stats.months);
+  const bars = stats.months.map((count, i) => {
+    const date = dates[i];
+    return `<div title="${full.format(date)} · ${count}">
+      <b>${count}</b><i style="height:${count / peak * 96}px"></i>
+      <span>${month.format(date).replace(/\.$/, '')}</span><small>${date.getFullYear()}</small></div>`;
+  }).join('');
+  const genres = stats.genres.map(([name, count]) => [genreLabel(name), count]);
+  if (stats.unknown) genres.push([t('Жанр не указан'), stats.unknown]);
+  genres.sort(([a, x], [b, y]) => y - x || a.localeCompare(b, language));
+  const rows = genres.map(([name, count]) => `<div class="stat-genre">
+    <span>${esc(name)}</span><div><i style="width:${100 * count / stats.watched}%"></i></div>
+    <b>${count}</b></div>`).join('');
+  root.innerHTML = totals + `<div class="stat-charts">
+    <section class="set-card">
+      <h3>${t('Просмотрено серий по месяцам')}</h3>
+      <p>${t('Только новые серии, отмеченные в TaigaRust. Прошлые просмотры без точных дат не учтены.')}</p>
+      <div class="stat-months">${bars}</div>
+    </section>
+    <section class="set-card">
+      <h3>${t('Аниме по жанрам')}</h3>
+      <p>${t('Доля от всех начатых аниме. У одного аниме может быть несколько жанров.')}</p>
+      <div class="stat-genres">${rows}</div>
+    </section></div>`;
 }
 
 let libraryRequest = 0;
@@ -1551,7 +1710,10 @@ async function saveAnime(animeId) {
       score: Number($('#ed-score').value || 0),
       notes: $('#ed-notes').value,
     };
-    if (payload.list_status === 'COMPLETED' && payload.total_episodes > 0) payload.progress = payload.total_episodes;
+    if (payload.list_status === 'COMPLETED' && payload.total_episodes > 0) {
+      payload.entered_progress = payload.progress;
+      payload.progress = payload.total_episodes;
+    }
     await api(`/api/library/${animeId}`, 'PUT', payload);
     closeModal(); toast(t('Сохранено'), 'success', 2200);
     refreshCounts();
@@ -1594,6 +1756,158 @@ async function findTorrentsFor(animeId) {
 /* ============================================================
    Discover (season charts + search)
    ============================================================ */
+const formats = {
+  tv: 'TV', tv_special: 'ТВ-спешл', movie: 'Фильм', ova: 'OVA', ona: 'ONA', special: 'Спецвыпуск', music: 'Музыка',
+};
+
+function setupAdvanced() {
+  $('#disc-formats').innerHTML = Object.entries(formats).map(([kind, label]) =>
+    `<label class="check"><input type="checkbox" name="kind" value="${kind}"><span data-i18n="${label}"></span></label>`).join('');
+  $('#disc-status').innerHTML = [...STATUS_LIST, 'NONE'].map(status =>
+    `<option value="${status}" data-i18n="${STATUS_LABEL[status] || 'Нет в библиотеке'}"></option>`).join('');
+}
+
+function advancedSummary(f) {
+  const values = f.kinds.map(k => t(formats[k]));
+  if (f.minScore != null || f.maxScore != null) values.push(`★ ${f.minScore ?? 0}–${f.maxScore ?? 10}`);
+  if (f.minEpisodes != null || f.maxEpisodes != null) values.push(`${f.minEpisodes ?? 1}–${f.maxEpisodes ?? '∞'} ${t('эп.')}`);
+  if (f.library !== 'ALL') values.push(t(STATUS_LABEL[f.library] || 'Нет в библиотеке'));
+  if (f.exclude) values.push(t('Исключить просмотренные'));
+  return values.join(' · ');
+}
+
+function matchesAdvanced(a, f) {
+  if (f.kinds.length && !f.kinds.includes((a.format || '').toLowerCase())) return false;
+  const rating = Number(a.average_score);
+  const episodes = Number(a.total_episodes);
+  if ((f.minScore != null || f.maxScore != null) &&
+      !(rating > 0 && rating >= (f.minScore ?? 0) && rating <= (f.maxScore ?? 10))) return false;
+  if ((f.minEpisodes != null || f.maxEpisodes != null) &&
+      !(episodes > 0 && episodes >= (f.minEpisodes ?? 1) && episodes <= (f.maxEpisodes ?? Infinity))) return false;
+  if (f.library !== 'ALL' && f.library !== (a.in_library ? a.local_status : 'NONE')) return false;
+  const total = episodes || a.local_total;
+  return !(f.exclude && a.in_library && (a.local_status === 'COMPLETED' || (total > 0 && a.local_progress >= total)));
+}
+
+function refreshDiscoverLinks(items) {
+  const d = state.discover;
+  if (!d.items.length) return;
+  const library = new Map(items.map(item => [item.service_id, item]));
+  let changed = false;
+  for (const a of d.items) {
+    const item = library.get(a.service_id);
+    const link = { in_library: !!item, local_id: item?.id, local_status: item?.list_status,
+      local_progress: item?.progress, local_total: item?.total_episodes };
+    if (Object.keys(link).some(key => a[key] !== link[key])) changed = true;
+    Object.assign(a, link);
+  }
+  if (changed && !d.error) renderDiscover();
+}
+
+function applyAdvanced() {
+  const d = state.discover;
+  const form = $('#disc-form');
+  const data = new FormData(form);
+  const f = { kinds: data.getAll('kind'), library: data.get('library'), exclude: data.has('exclude') };
+  for (const el of $$('input[type=number]', form)) {
+    if (!el.validity.valid) {
+      $('#disc-invalid').textContent = t('Укажите рейтинг от 0 до 10 и целое число серий от 1.');
+      el.focus();
+      return;
+    }
+    if (el.value) f[el.name] = el.valueAsNumber;
+  }
+  if (f.minScore > f.maxScore || f.minEpisodes > f.maxEpisodes) {
+    $('#disc-invalid').textContent = t('Минимум не может превышать максимум.');
+    return;
+  }
+  if (d.tab === 'search' && $('#disc-search-input').value.trim().length === 1) {
+    $('#disc-invalid').textContent = t('Введите хотя бы 2 символа');
+    return;
+  }
+  d.advanced = f;
+  $('#disc-active').textContent = advancedSummary(f);
+  return reloadDiscovery();
+}
+
+function resetDiscoverFilters() {
+  const d = state.discover;
+  $('#disc-form').reset();
+  $('#disc-invalid').textContent = $('#disc-active').textContent = '';
+  d.advanced = { kinds: [], library: 'ALL' };
+  d.sort = 'popularity';
+  d.order = 'desc';
+  updateSortControls('disc', d);
+  setupYearSelect();
+  const picker = $('#disc-genre');
+  if (d.tab === 'search' && !$('#disc-search-input').value.trim()) {
+    d.loadedOnce = false;
+    d.query = '';
+  }
+  d.genres.clear();
+  setGenreMode('all', picker);
+  resetGenres(picker);
+  if (d.tab === 'search' && !d.query && !$('#disc-search-input').value.trim()) {
+    ++d.reqId;
+    d.loadedOnce = false;
+    d.items = [];
+    d.error = null;
+    showSearchPrompt();
+  }
+}
+
+function discoveryParams(d, page) {
+  if (page > 1) {
+    const qs = new URLSearchParams(d.source);
+    qs.set('page', page);
+    return qs;
+  }
+  const qs = new URLSearchParams({ page, order: d.sort === 'title' ? 'name' : d.sort });
+  if (d.tab === 'season') {
+    qs.set('season', d.season);
+    qs.set('year', d.year);
+  } else qs.set('q', d.query);
+  appendGenres(qs, d);
+  if (d.advanced.kinds.length) qs.set('kind', d.advanced.kinds.join(','));
+  const score = Math.min(9, Math.floor(d.advanced.minScore || 0));
+  if (score) qs.set('score', score);
+  return qs;
+}
+
+function reloadDiscovery() {
+  const d = state.discover;
+  if (d.tab === 'season') return loadSeason(1, true);
+  return loadSearch(1, null, true);
+}
+
+function startDiscovery(d, qs, reuse) {
+  const previous = new URLSearchParams(d.source);
+  if (d.sort !== 'popularity' && (d.page > 1 || !d.hasNext)) previous.set('order', qs.get('order'));
+  if (reuse && !d.error && d.loadedOnce && previous.toString() === qs.toString()) {
+    renderDiscover();
+    return false;
+  }
+  d.source = qs.toString();
+  d.loadedOnce = d.hasNext = false;
+  d.items = [];
+  $('#disc-scope').textContent = $('#disc-genre-count').textContent = '';
+  $('#disc-grid').innerHTML = discoverSkeleton();
+  $('#disc-more').innerHTML = '';
+  return true;
+}
+
+function acceptDiscoveryPage(d, page, res) {
+  d.loadedOnce = true;
+  d.page = page;
+  d.hasNext = res.has_next;
+  const seen = new Set(d.items.map(a => a.service_id));
+  for (const a of res.items) {
+    if (!seen.has(a.service_id)) d.items.push(a);
+    seen.add(a.service_id);
+  }
+  renderDiscover();
+}
+
 function setupYearSelect() {
   const sel = $('#year-select');
   const now = new Date().getFullYear() + 1;
@@ -1622,11 +1936,12 @@ function setDiscoverTab(tab) {
   $('#disc-refresh').classList.toggle('hidden', tab !== 'season');
   $('#disc-find').classList.toggle('hidden', tab !== 'search');
   if (tab === 'season') loadSeason(1);
-  else if (d.query) loadSearch(1, d.query);
+  else if (d.query || d.genres.size || advancedSummary(d.advanced)) loadSearch(1, d.query);
   else showSearchPrompt();
 }
 
 function showSearchPrompt() {
+  $('#disc-scope').textContent = '';
   $('#disc-grid').innerHTML = emptyDiscover(t('Введите название'), t('Например: Frieren, Apothecary, One Piece')); $('#disc-more').innerHTML = '';
 }
 
@@ -1645,26 +1960,24 @@ function discoverSkeleton() {
   return Array.from({ length: 10 }).map(() => `<div class="skeleton"></div>`).join('');
 }
 
-async function loadSeason(page = 1) {
+async function loadSeason(page = 1, reuse = false) {
   const d = state.discover;
   if (page === 1) {
-    d.items = [];
     d.season = $('#season-select').value; d.year = Number($('#year-select').value);
   }
+  const qs = discoveryParams(d, page);
+  if (page === 1 && !startDiscovery(d, qs, reuse)) return;
+  if (page > 1) $('#disc-more button')?.setAttribute('disabled', '');
   d.error = null;
   const reqId = ++d.reqId;
   seasonRequest = reqId;
-  if (page === 1) { $('#disc-genre-count').textContent = ''; $('#disc-grid').innerHTML = discoverSkeleton(); $('#disc-more').innerHTML = ''; }
-  const qs = new URLSearchParams({ season: d.season, year: d.year, page });
-  appendGenres(qs, d);
   try {
     const res = await api('/api/anime/season?' + qs.toString());
     if (reqId !== d.reqId) return;
-    d.loadedOnce = true; d.page = page; d.hasNext = res.has_next;
-    d.items = page === 1 ? res.items : d.items.concat(res.items);
-    renderDiscover();
+    acceptDiscoveryPage(d, page, res);
   } catch (e) {
     if (reqId !== d.reqId) return;
+    if (page > 1) { renderDiscover(); toast(e.message, "error"); return; }
     d.error = e;
     renderDiscoverError(e);
   } finally {
@@ -1672,55 +1985,66 @@ async function loadSeason(page = 1) {
   }
 }
 
-async function loadSearch(page = 1, query = '') {
+async function loadSearch(page = 1, query = null, reuse = false) {
   const d = state.discover;
-  const q = page === 1 ? query || $('#disc-search-input').value.trim() : d.query;
-  if (q.length < 2) { toast(t('Введите хотя бы 2 символа'), 'warn'); return; }
+  const q = page === 1 ? query ?? $('#disc-search-input').value.trim() : d.query;
+  if (q.length === 1) { toast(t('Введите хотя бы 2 символа'), 'warn'); return; }
   d.query = q;
-  if (page === 1) d.items = [];
+  const qs = discoveryParams(d, page);
+  if (page === 1 && !startDiscovery(d, qs, reuse)) return;
+  if (page > 1) $('#disc-more button')?.setAttribute('disabled', '');
   d.error = null;
   const reqId = ++d.reqId;
-  if (page === 1) { $('#disc-genre-count').textContent = ''; $('#disc-grid').innerHTML = discoverSkeleton(); $('#disc-more').innerHTML = ''; }
   try {
-    const qs = new URLSearchParams({ q, page });
-    appendGenres(qs, d);
     const res = await api('/api/anime/search?' + qs.toString());
     if (reqId !== d.reqId) return;
-    d.page = page; d.hasNext = res.has_next;
-    d.items = page === 1 ? res.items : d.items.concat(res.items);
-    if (page === 1 && !res.has_next && !res.items.length) toast(t('По запросу «{0}» ничего не найдено', q), 'info');
-    renderDiscover();
+    acceptDiscoveryPage(d, page, res);
   } catch (e) {
     if (reqId !== d.reqId) return;
+    if (page > 1) { renderDiscover(); toast(e.message, "error"); return; }
     d.error = e;
     renderDiscoverError(e);
   }
 }
 
-function sortedDiscoverItems({ items, sort, order }) {
-  // Keep the API's popularity order intact when merging subsequent pages.
-  const rows = items.slice();
-  if (sort === 'popularity') return order === 'asc' ? rows.reverse() : rows;
-  if (sort === 'title') {
-    rows.sort((a, b) => {
-      const left = displayTitle(a).trim().toLowerCase();
-      const right = displayTitle(b).trim().toLowerCase();
-      return left < right ? -1 : left > right ? 1 : 0;
-    });
-  } else if (sort === 'aired_on') {
-    rows.sort((a, b) => (a.aired_on || '').localeCompare(b.aired_on || ''));
-  } else {
-    const key = sort === 'episodes' ? 'total_episodes' : 'average_score';
-    rows.sort((a, b) => (Number(a[key]) || 0) - (Number(b[key]) || 0));
+function sortedDiscoverItems({ items, sort, order, advanced }) {
+  const rows = items.filter(a => matchesAdvanced(a, advanced));
+  if (sort === 'popularity' && !rows.some(a => a.members != null)) {
+    return order === 'asc' ? rows.reverse() : rows;
   }
-  return order === 'desc' ? rows.reverse() : rows;
+  const key = a => {
+    if (sort === 'title') return displayTitle(a).trim().toLowerCase();
+    if (sort === 'aired_on') return a.aired_on || null;
+    if (sort === 'popularity') return a.members;
+    const value = Number(sort === 'episodes' ? a.total_episodes : a.average_score);
+    return value > 0 ? value : null;
+  };
+  return rows.sort((a, b) => {
+    const x = key(a), y = key(b);
+    if (x == null || y == null) return Number(x == null) - Number(y == null);
+    return (x < y ? -1 : x > y ? 1 : 0) * (order === 'desc' ? -1 : 1);
+  });
 }
 
 function renderDiscover() {
   const d = state.discover;
   const grid = $('#disc-grid');
-  $('#disc-genre-count').textContent = `${t('Найдено')} ${d.items.length}`;
-  if (d.items.length) grid.innerHTML = sortedDiscoverItems(d).map(discoverCard).join('');
+  const rows = sortedDiscoverItems(d);
+  const sortNames = {
+    score: ['Сначала высокий рейтинг', 'Сначала низкий рейтинг'],
+    popularity: ['Сначала популярные', 'Сначала менее популярные'],
+    aired_on: ['Сначала новые', 'Сначала старые'],
+    episodes: ['Сначала больше серий', 'Сначала меньше серий'],
+    title: ['Я → А', 'А → Я'],
+  };
+  const scope = [t(sortNames[d.sort][d.order === 'desc' ? 0 : 1]),
+    t('Сортировка по загруженным страницам'), t('Найдено') + ' ' + rows.length];
+  if (d.tab === 'search' && d.query && d.sort === 'popularity' && rows.length) {
+    scope.push(t(rows.some(a => a.members != null) ? 'По числу добавлений в списки' : 'Нет данных о популярности'));
+  }
+  $('#disc-scope').textContent = scope.join(' · ');
+  $('#disc-genre-count').textContent = t('Найдено') + ' ' + rows.length;
+  if (rows.length) grid.innerHTML = rows.map(discoverCard).join('');
   else grid.innerHTML = d.hasNext
     ? emptyDiscover(t('На загруженных страницах совпадений нет'), t('Нажмите «Показать ещё», чтобы продолжить поиск'))
     : emptyDiscover(t('Ничего не найдено'), t('Попробуйте другой сезон, жанр или запрос'));
@@ -1730,7 +2054,7 @@ function renderDiscover() {
 
 function discoverCard(a) {
   const title = displayTitle(a);
-  const score = a.average_score ? String(a.average_score) : '';
+  const score = Number(a.average_score) > 0 ? String(a.average_score) : '';
   const fab = a.in_library
     ? `<button class="add-fab in" title="${t('Уже в библиотеке')}" onclick="event.stopPropagation();openAnime(${a.local_id})">${ico('check', 18)}</button>`
     : `<button class="add-fab" title="${t('Добавить в библиотеку')}" onclick="event.stopPropagation();addFromService(${a.service_id})">${ico('plus', 18)}</button>`;
@@ -1755,7 +2079,7 @@ async function addFromService(serviceId, status) {
     const item = res.item;
     if (!res.existing) toast(`${t('Добавлено:')} ${displayTitle(item)} — ${t(STATUS_LABEL[item.list_status])}`, 'success');
     const d = state.discover;
-    d.items.forEach((x) => { if (x.service_id === serviceId) { x.in_library = true; x.local_id = item.id; } });
+    d.items.forEach((x) => { if (x.service_id === serviceId) { x.in_library = true; x.local_id = item.id; x.local_status = item.list_status; x.local_progress = item.progress; x.local_total = item.total_episodes; } });
     if (state.page === 'discover') renderDiscover();
     refreshCounts();
     return item;
@@ -2042,7 +2366,11 @@ async function downloadRelease(releaseId) {
   try {
     const res = await api(`/api/releases/${releaseId}/download`, 'POST', {});
     if (res.magnet) toast(t('Magnet-ссылка открыта в торрент-клиенте'), 'success', 6000);
-    else toast(`${t('.torrent сохранён:')} ${res.path}${res.opened ? ' ' + t('(открыт в торрент-клиенте)') : ''}`, 'success', 6000);
+    else {
+      const saved = `${t('.torrent сохранён:')} ${res.path}`;
+      if (res.open_error) toast(`${saved}\n${localMessage(res.open_error)}`, 'warn', 7000);
+      else toast(saved + (res.opened ? ' ' + t('(открыт в торрент-клиенте)') : ''), 'success', 6000);
+    }
     loadReleases();
   } catch (e) { toast(e.message, 'error', 7000); }
 }
@@ -2308,6 +2636,7 @@ function renderSettings() {
       <div class="note">${t('Полная синхронизация выполняется вручную. Удаление действует только на этом компьютере.')}</div>
     </div>
 
+    <div class="settings-stack settings-viewing">
     <div class="set-card settings-card">
       <h3><span class="ico">${ico('monitor', 16)}</span> ${t('Интерфейс')}</h3>
       ${themePicker()}
@@ -2339,7 +2668,7 @@ function renderSettings() {
       <h3><span class="ico">${ico('eye', 16)}</span> ${t('Детектор просмотра')}</h3>
       <div class="set-desc">${t('Автоматически определяет, что вы смотрите, и обновляет прогресс')}</div>
       ${toggleRow('detect_enabled', t('Включить детектор'), t('Опрос медиаплееров и браузеров в фоне'), s.detect_enabled)}
-      ${toggleRow('auto_scrobble', t('Авто-скробблинг'), t('Отмечать распознанную серию после 10 минут просмотра'), s.auto_scrobble)}
+      ${toggleRow('auto_scrobble', t('Авто-скробблинг'), t('Отмечать распознанную серию после 20 минут воспроизведения, подтверждённого плеером'), s.auto_scrobble)}
       ${toggleRow('auto_add_detected', t('Добавлять новые тайтлы'), t('Если файла нет в библиотеке — найти на Shikimori и добавить'), s.auto_add_detected)}
       <div class="set-col">
         <div class="kv"><span>${t('Запущенные плееры')}</span><span id="players-refresh"><button class="btn btn-sm btn-ghost" onclick="refreshPlayers()">${ico('refresh', 13)} ${t('Обновить')}</button></span></div>
@@ -2364,6 +2693,8 @@ function renderSettings() {
       </div>
     </div>
 
+    </div>
+
     <div class="set-card settings-card">
       <h3><span class="ico">${ico('rss', 16)}</span> ${t('Торренты')}</h3>
       <div class="set-desc">${t('Куда сохранять .torrent и как часто обновлять ленты')}</div>
@@ -2373,6 +2704,17 @@ function renderSettings() {
           <button class="btn" onclick="saveTorrentDir()">${t('Сохранить')}</button>
           <button class="btn btn-ghost" onclick="openFolder($('#torrent-dir').value)">${ico('folder', 15)}</button>
         </div>
+      </div>
+      <div class="field" id="torrent-download-folder">
+        <label id="torrent-download-label">${t('Папка загрузок qBittorrent')}</label>
+        <div class="torrent-download-controls">
+          <output id="torrent-download-path" class="input mono" aria-labelledby="torrent-download-label" aria-live="polite">${esc(s.torrent_download_dir || t('Папка по умолчанию торрент-клиента'))}</output>
+          <div class="btn-row">
+            <button id="torrent-download-choose" class="btn" onclick="chooseTorrentDownloadFolder(this)">${t('Выбрать папку')}</button>
+            <button id="torrent-download-open" class="btn btn-ghost" onclick="openTorrentDownloadFolder()" ${s.torrent_download_dir ? '' : 'disabled'}>${ico('folder', 15)} ${t('Открыть папку')}</button>
+          </div>
+        </div>
+        <small>${t('Папка для новых загрузок, открытых в qBittorrent из TaigaRust.')}</small>
       </div>
       ${toggleRow('torrent_auto_open', t('Открывать торрент-клиентом'), t('Автоматически открывать скачанный .torrent (только проверенные домены)'), s.torrent_auto_open)}
       <div class="set-row"><div class="lbl"><b>${t('Интервал обновления лент')}</b><small>${t('В минутах, не менее 5')}</small></div>
@@ -2398,7 +2740,7 @@ function renderSettings() {
       </div>
     </div>
 
-    <div class="set-card settings-card">
+    <div class="set-card settings-card settings-data">
       <h3><span class="ico">${ico('database', 16)}</span> ${t('Данные и резервные копии')}</h3>
       <div class="set-desc">${t('Экспорт в формате MyAnimeList XML и JSON, импорт списков')}</div>
       <div class="btn-row">
@@ -2421,6 +2763,7 @@ function renderSettings() {
       <div class="note">${t('Экспорт сохраняется на рабочем столе или в папке данных. Библиотека и настройки хранятся в library.json.')}</div>
     </div>
 
+    <div class="settings-stack">
     <div class="set-card settings-card" id="updates" tabindex="-1" aria-labelledby="updates-title">
       <h3 id="updates-title"><span class="ico">${ico('download', 16)}</span> ${t('Обновления')}</h3>
       <div class="set-col">
@@ -2447,6 +2790,7 @@ function renderSettings() {
       <div class="fix-list" style="max-height:180px;overflow-y:auto">
         ${(state.activity || []).slice(0, 12).map((a) => `<div class="kv"><span class="mono">${esc(fmtDate(a.ts))}</span><span style="text-align:right">${esc(localMessage(a.message))}</span></div>`).join('') || `<span class="muted small">${t('Событий пока нет')}</span>`}
       </div>
+    </div>
     </div>
   `;
   const root = $('#settings-root');
@@ -2553,6 +2897,28 @@ async function saveTorrentDir() {
     state.settings = res.settings;
     toast(t('Папка сохранена'), 'success', 2200);
   } catch (e) { toast(e.message, 'error'); }
+}
+
+async function chooseTorrentDownloadFolder(button) {
+  button.disabled = true;
+  try {
+    const res = await api('/api/settings/torrent-download-folder/choose', 'POST');
+    if (res.cancelled) return;
+    state.settings.torrent_download_dir = res.settings.torrent_download_dir;
+    const output = $('#torrent-download-path');
+    if (output) output.textContent = state.settings.torrent_download_dir;
+    const openButton = $('#torrent-download-open');
+    if (openButton) openButton.disabled = false;
+    toast(t('Папка сохранена'), 'success', 2200);
+  } catch (e) {
+    toast(e.message, 'error');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function openTorrentDownloadFolder() {
+  return api('/api/settings/torrent-download-folder/open', 'POST').catch((e) => toast(e.message, 'error'));
 }
 
 function openFolder(path) {

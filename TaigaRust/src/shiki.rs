@@ -117,10 +117,14 @@ pub fn genres_batch(ids: &[i64]) -> Result<HashMap<i64, V>> {
 }
 
 fn fetch_genres(ids: &[i64]) -> Result<V> {
+    fetch_catalog_fields(ids, "genres { russian name }")
+}
+
+fn fetch_catalog_fields(ids: &[i64], fields: &str) -> Result<V> {
     ensure!((1..=50).contains(&ids.len()));
     let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
     let body = json!({
-        "query": "query Genres($ids: String!) { animes(ids: $ids, limit: 50, censored: false) { id genres { russian name } } }",
+        "query": format!("query Genres($ids: String!) {{ animes(ids: $ids, limit: 50, censored: false) {{ id {fields} }} }}"),
         "variables": {"ids":list}
     });
     request("POST", "/api/graphql", "", &body)
@@ -169,7 +173,7 @@ pub fn linked(mut a: V) -> V {
         let x = &d["items"][i];
         merge(
             &mut a,
-            &json!({"in_library":true,"local_id":x["id"],"local_status":x["list_status"],"local_progress":x["progress"]}),
+            &json!({"in_library":true,"local_id":x["id"],"local_status":x["list_status"],"local_progress":x["progress"],"local_total":x["total_episodes"]}),
         )
     }
     a
@@ -211,14 +215,39 @@ fn genre_ids(filter: &GenreFilter, catalog: &V) -> Option<String> {
 fn search_url(op: &str, q: &Query, ids: Option<&str>) -> Result<url::Url> {
     let val = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
     let mut url = url::Url::parse(&format!("{BASE}/api/animes"))?;
-    // Keep a single popularity ranking across pages. Discover sorts the loaded rows locally.
+    let order = match val("order") {
+        "score" => "ranked",
+        "name" => "name",
+        "episodes" => "episodes",
+        "aired_on" => "aired_on",
+        _ => "popularity",
+    };
+    let kinds = val("kind");
+    if !kinds.is_empty() {
+        ensure!(kinds.split(',').all(|k| matches!(
+            k,
+            "tv" | "tv_special" | "movie" | "ova" | "ona" | "special" | "music"
+        )));
+        url.query_pairs_mut().append_pair("kind", kinds);
+    }
+    // REST accepts integer thresholds 1–9. The WebView applies the exact bounds.
+    if !val("score").is_empty() {
+        let score = val("score").parse::<f64>()?;
+        ensure!((0.0..=10.0).contains(&score));
+        if score >= 1.0 {
+            url.query_pairs_mut()
+                .append_pair("score", &score.floor().min(9.0).to_string());
+        }
+    }
     url.query_pairs_mut()
-        .append_pair("order", "popularity")
+        .append_pair("order", order)
         .append_pair("limit", "30")
         .append_pair("page", val("page"));
-    if op == "search" {
+    if op == "search" && !val("q").is_empty() {
         url.query_pairs_mut().append_pair("search", val("q"));
-    } else {
+    } else if op == "season" && val("season") == "ALL" {
+        url.query_pairs_mut().append_pair("season", val("year"));
+    } else if op == "season" {
         url.query_pairs_mut().append_pair(
             "season",
             &format!("{}_{}", val("season").to_lowercase(), val("year")),
@@ -239,6 +268,18 @@ fn filter_discover(items: &mut Vec<V>, filter: &GenreFilter, response: &V) -> Re
     Ok(())
 }
 
+fn attach_popularity(items: &mut [V], response: &V) {
+    for row in arr(&response["data"]["animes"]) {
+        let id = s(&row["id"]).parse().unwrap_or_else(|_| n(&row["id"]));
+        let counts = arr(&row["statusesStats"]);
+        if !counts.is_empty()
+            && let Some(item) = items.iter_mut().find(|a| n(&a["service_id"]) == id)
+        {
+            item["members"] = json!(counts.iter().map(|x| n(&x["count"])).sum::<i64>());
+        }
+    }
+}
+
 pub fn search(op: &str, q: Query) -> Result<V> {
     let filter = GenreFilter::parse(&q)?;
     let ids = if filter.selected.is_empty() || (filter.any && filter.selected.len() > 1) {
@@ -251,9 +292,31 @@ pub fn search(op: &str, q: Query) -> Result<V> {
     let rows = v.as_array().context("Нет списка")?;
     let mut items: Vec<_> = rows.iter().filter_map(|x| media(x).ok()).collect();
     // Library may contain GraphQL-only genres missing from the older REST catalog.
-    if ids.is_none() && !filter.selected.is_empty() && !items.is_empty() {
+    let labels = ids.is_none() && !filter.selected.is_empty();
+    // Text search can override REST order with relevance. Count real list entries
+    // for popularity across loaded matches, sharing the genre batch when needed.
+    let members = op == "search"
+        && q.get("q").is_some_and(|v| !v.is_empty())
+        && q.get("order").is_some_and(|v| v == "popularity");
+    if (labels || members) && !items.is_empty() {
         let batch: Vec<_> = items.iter().map(|a| n(&a["service_id"])).collect();
-        filter_discover(&mut items, &filter, &fetch_genres(&batch)?)?;
+        let fields = match (labels, members) {
+            (true, true) => "genres { russian name } statusesStats { count }",
+            (true, false) => "genres { russian name }",
+            _ => "statusesStats { count }",
+        };
+        match fetch_catalog_fields(&batch, fields) {
+            Ok(data) => {
+                if labels {
+                    filter_discover(&mut items, &filter, &data)?;
+                }
+                if members {
+                    attach_popularity(&mut items, &data);
+                }
+            }
+            Err(e) if labels => return Err(e),
+            Err(_) => {} // Optional counts unavailable. Preserve REST order.
+        }
     }
     let items: Vec<_> = items.into_iter().map(linked).collect();
     Ok(json!({"items":items,"has_next":rows.len()==30}))
@@ -579,6 +642,49 @@ mod tests {
     }
 
     #[test]
+    fn advanced_catalog_queries() -> Result<()> {
+        let mut q = Query::from([
+            ("kind".into(), "movie,ova".into()),
+            ("season".into(), "ALL".into()),
+            ("year".into(), "2020".into()),
+            ("page".into(), "3".into()),
+            ("score".into(), "7.53".into()),
+        ]);
+        for (sort, order) in [
+            ("score", "ranked"),
+            ("popularity", "popularity"),
+            ("episodes", "episodes"),
+            ("aired_on", "aired_on"),
+        ] {
+            q.insert("order".into(), sort.into());
+            let url = search_url("season", &q, Some("4,8"))?;
+            let params: Query = url.query_pairs().into_owned().collect();
+            assert_eq!(params["kind"], "movie,ova");
+            assert_eq!(params["score"], "7");
+            assert_eq!(params["genre"], "4,8");
+            assert_eq!(params["season"], "2020");
+            assert_eq!(params["order"], order);
+            assert_eq!(params["page"], "3");
+        }
+        q.insert("score".into(), "10".into());
+        let url = search_url("search", &q, None)?;
+        assert!(url.query_pairs().any(|(k, v)| k == "score" && v == "9"));
+        assert!(!url.query_pairs().any(|(k, _)| k == "search"));
+        q.insert("kind".into(), "oad".into());
+        assert!(search_url("search", &q, None).is_err());
+        let mut rows = vec![json!({"service_id":42}), json!({"service_id":7})];
+        attach_popularity(
+            &mut rows,
+            &json!({"data":{"animes":[
+                {"id":"42","statusesStats":[{"count":3},{"count":7}]}
+            ]}}),
+        );
+        assert_eq!(rows[0]["members"], 10);
+        assert!(rows[1]["members"].is_null());
+        Ok(())
+    }
+
+    #[test]
     fn discover_genre_matching() -> Result<()> {
         let response = json!({"data":{"animes":[
             {"id":"1","genres":[{"russian":"Драма","name":"Drama"},{"name":"Comedy"}]},
@@ -616,7 +722,7 @@ mod tests {
         MOCK.set(format!("http://{}", server.server_addr()))
             .unwrap();
         let worker = thread::spawn(move || {
-            for step in 0..9 {
+            for step in 0..11 {
                 let mut req = server
                     .recv_timeout(Duration::from_secs(8))
                     .unwrap()
@@ -634,9 +740,9 @@ mod tests {
                         assert_eq!(req.url(), "/api/users/whoami");
                         json!({"id":42,"nickname":"tester"})
                     }
-                    2 | 3 | 5 | 7 => {
+                    2 | 3 | 5 | 7 | 9 | 10 => {
                         assert!(req.url().starts_with("/api/users/42/anime_rates?"));
-                        json!([{"id":765,"status":"watching","anime":{"id":12,"name":"Show","episodes":24},"score":if step==2{7}else{9},"text":"keep","episodes":3}])
+                        json!([{"id":765,"status":"watching","anime":{"id":12,"name":"Show","episodes":24},"score":if step==2{7}else{9},"text":"keep","episodes":if step>=9{6}else{3}}])
                     }
                     _ => {
                         assert_eq!(req.method().as_str(), "PATCH");
@@ -666,6 +772,9 @@ mod tests {
         edit(1, "progress", &json!({"delta":1}))?;
         account("sync", json!({"mode":"full"}))?;
         assert_eq!(item(1)?["progress"], 4);
+        assert_eq!(arr(&db()["episode_activity"]).len(), 1);
+        assert_eq!(db()["episode_activity"][0]["from"], 3);
+        assert_eq!(db()["episode_activity"][0]["to"], 4);
         assert_eq!(item(1)?["score"], 90);
         assert_eq!(item(1)?["notes"], "keep");
         assert_eq!(item(1)?["dirty"], false);
@@ -690,15 +799,41 @@ mod tests {
             drop(ACCOUNT.lock().unwrap());
             assert!(REV.load(Ordering::Relaxed) >= rev + 2);
             assert_eq!(item(1)?["progress"], episode);
+            assert_eq!(arr(&db()["episode_activity"]).len(), episode as usize - 3);
             assert_eq!(item(1)?["dirty"], episode == 5);
             assert_eq!(item(2)?["dirty"], true);
         }
+        let history = db()["episode_activity"].clone();
+        assert!(edit(1, "resolve", &json!({"episode":6,"service_id":12})).is_err());
+        for _ in 0..2 {
+            account("sync", json!({"mode":"pull"}))?;
+            assert_eq!(item(1)?["progress"], 6);
+            assert_eq!(db()["episode_activity"], history);
+        }
         worker.join().unwrap();
         account("logout", json!({}))?;
+        edit(1, "progress", &json!({"delta":-1}))?;
+        edit(1, "edit", &json!({"list_status":"COMPLETED","progress":24,
+            "entered_progress":5,"total_episodes":24,"score":70,"notes":"changed"}))?;
+        edit(1, "delete", &json!({}))?;
+        assert_eq!(load()?["episode_activity"], history);
         fs::remove_file(DIR.join("library.json"))?;
         fs::remove_dir(&*DIR)?;
         Ok(())
     }
+    #[test]
+    fn pulls_never_create_local_activity() {
+        let mut d = json!({"items":[], "episode_activity":[{"ts":101,"from":1,"to":2}]});
+        let history = d["episode_activity"].clone();
+        for (episodes, score) in [(3,7), (3,7), (3,9), (6,9), (6,9), (2,9)] {
+            let rate = json!({"anime":{"id":12,"name":"Show"},"status":"watching",
+                "episodes":episodes,"score":score});
+            pull(&mut d, &[rate]).unwrap();
+            assert_eq!(d["items"][0]["progress"], episodes);
+            assert_eq!(d["episode_activity"], history);
+        }
+    }
+
     #[test]
     fn drafts() {
         let mut d = json!({"items":[{"id":1,"service_id":1,"dirty":true,"progress":9}]});
