@@ -845,7 +845,7 @@ body:is(.theme-dark, .theme-light, .theme-amethyst, .theme-ruby) .switch input:f
   outline: 2px solid var(--accent-text); outline-offset: 2px;
 }
 body:is(.theme-dark, .theme-light, .theme-amethyst, .theme-ruby) .input::placeholder { color: var(--muted); }
-body:is(.theme-dark, .theme-light) :is(img, select, input) { filter: grayscale(1); }
+body:is(.theme-dark, .theme-light) :is(select, input) { filter: grayscale(1); }
 body:is(.theme-dark, .theme-light) .cover-shade { background: linear-gradient(transparent 55%, rgba(0,0,0,.78)); }
 body:is(.theme-dark, .theme-light) :is(.card-score, .card-status, .in-lib-chip, .add-fab.in, .mini-btn:not(:enabled:hover)) {
   background: rgba(0,0,0,.85); color: #fff; border-color: var(--border-strong);
